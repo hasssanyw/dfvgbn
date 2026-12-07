@@ -1,0 +1,70 @@
+package com.wifianalyst.app;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.wifi.WifiInfo;
+import android.net.wifi.WifiManager;
+import android.os.Bundle;
+import android.webkit.*;
+import android.location.LocationManager;
+import java.net.*;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.json.*;
+
+public class MainActivity extends Activity {
+  WebView web;
+  ExecutorService pool=Executors.newFixedThreadPool(12);
+  HandlerCompat handler;
+  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(0xff081426);getWindow().setNavigationBarColor(0xff081426);
+    web=new WebView(this);web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);
+    web.setWebChromeClient(new WebChromeClient());web.setWebViewClient(new WebViewClient());
+    web.addJavascriptInterface(new Bridge(),"AndroidBridge");setContentView(web);web.loadUrl("file:///android_asset/index.html");
+    if(android.os.Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)
+      requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_WIFI_STATE,Manifest.permission.ACCESS_NETWORK_STATE},7);
+  }
+  class Bridge {
+    @JavascriptInterface public void testDns(String ip){pool.execute(()->{long ms=dns(ip);js("window.dnsCb("+JSONObject.quote(ip)+","+ms+")");});}
+    @JavascriptInterface public void testMtu(String host){pool.execute(()->{
+      JSONArray rows=new JSONArray();int best=0;double bestAvg=1e9;
+      int[] sizes={576,1000,1200,1280,1300,1350,1400,1420,1440,1450,1460,1472,1480,1492,1500};
+      for(int mtu:sizes){if(Thread.currentThread().isInterrupted())break;long[] vals=new long[3];int ok=0;
+        for(int i=0;i<3;i++){long v=ping(host,mtu-28,true);vals[i]=v;if(v>=0)ok++;}
+        long min=999999,max=0,sum=0;for(long v:vals)if(v>=0){min=Math.min(min,v);max=Math.max(max,v);sum+=v;}
+        double avg=ok>0?(double)sum/ok:-1;int loss=(3-ok)*100/3;
+        JSONObject o=new JSONObject();try{o.put("mtu",mtu);o.put("min",ok>0?min:"—");o.put("avg",ok>0?Math.round(avg):"—");o.put("max",ok>0?max:"—");o.put("loss",loss);rows.put(o);}catch(Exception e){}
+        if(ok==3 && mtu>best){best=mtu;bestAvg=avg;}
+      }
+      js("window.mtuCb("+JSONObject.quote(host)+","+rows.toString()+","+best+")");
+    });}
+    @JavascriptInterface public void packetLoss(String host,int requestedCount){pool.execute(()->{int sent=(requestedCount==30||requestedCount==40||requestedCount==50)?requestedCount:20,received=0;long min=999999,max=0,sum=0;
+      for(int i=0;i<sent;i++){long v=ping(host,32,false);if(v>=0){received++;min=Math.min(min,v);max=Math.max(max,v);sum+=v;}try{Thread.sleep(150);}catch(Exception e){}}
+      int lost=sent-received;js("window.packetCb("+JSONObject.quote(host)+","+sent+","+received+","+lost+","+(received>0?min:0)+","+(received>0?sum/received:0)+","+(received>0?max:0)+")");
+    });}
+    @JavascriptInterface public void speedTest(){pool.execute(()->{
+      double down=-1,up=-1;
+      try{URL u=new URL("https://speed.cloudflare.com/__down?bytes=5000000");long st=System.nanoTime();URLConnection c=u.openConnection();c.setConnectTimeout(10000);c.setReadTimeout(20000);long n=0;try(InputStream in=c.getInputStream()){byte[] b=new byte[32768];int x;while((x=in.read(b))!=-1)n+=x;}double sec=(System.nanoTime()-st)/1e9;down=(n*8.0/sec)/1e6;
+        URL uu=new URL("https://speed.cloudflare.com/__up");HttpURLConnection h=(HttpURLConnection)uu.openConnection();h.setRequestMethod("POST");h.setDoOutput(true);h.setConnectTimeout(10000);h.setReadTimeout(20000);h.setFixedLengthStreamingMode(1000000);st=System.nanoTime();try(OutputStream o=h.getOutputStream()){byte[] b=new byte[8192];int left=1000000;while(left>0){int k=Math.min(left,b.length);o.write(b,0,k);left-=k;}}h.getResponseCode();sec=(System.nanoTime()-st)/1e9;up=(8.0/sec);h.disconnect();
+      }catch(Exception e){}
+      js("window.speedCb("+(down>0?String.format(Locale.US,"%.2f",down):"null")+","+(up>0?String.format(Locale.US,"%.2f",up):"null")+","+JSONObject.quote(down>0?"Cloudflare speed test completed":"Speed test failed; check internet connection")+")");
+    });}
+    @JavascriptInterface public void scanDevices(){pool.execute(()->{JSONArray arr=new JSONArray();String ip=localIp();ExecutorService workers=Executors.newFixedThreadPool(32);List<Future<JSONObject>> tasks=new ArrayList<>();try{if(!ip.matches("\\d{1,3}(\\.\\d{1,3}){3}")){js("window.devicesCb([])");workers.shutdownNow();return;}String prefix=ip.substring(0,ip.lastIndexOf('.')+1);for(int i=1;i<255;i++){final String target=prefix+i;tasks.add(workers.submit(()->{try{InetAddress a=InetAddress.getByName(target);if(a.isReachable(350)){JSONObject o=new JSONObject();o.put("ip",target);o.put("name","Device");return o;}}catch(Exception ignored){}return null;}));}long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(7);for(Future<JSONObject> f:tasks){long left=deadline-System.nanoTime();if(left<=0)break;try{JSONObject o=f.get(left,TimeUnit.NANOSECONDS);if(o!=null)arr.put(o);}catch(Exception ignored){}}}catch(Exception ignored){}finally{for(Future<?> f:tasks)if(!f.isDone())f.cancel(true);workers.shutdownNow();}js("window.devicesCb("+arr.toString()+")");});}
+    @JavascriptInterface public void wifiInfo(){pool.execute(()->{JSONObject o=new JSONObject();try{WifiManager wm=(WifiManager)getApplicationContext().getSystemService(Context.WIFI_SERVICE);WifiInfo wi=wm.getConnectionInfo();o.put("ssid",clean(wi.getSSID()));o.put("bssid",clean(wi.getBSSID()));o.put("rssi",wi.getRssi());o.put("frequency",wi.getFrequency());o.put("linkSpeed",wi.getLinkSpeed());}catch(Exception e){}js("window.wifiCb("+o.toString()+")");});}
+    @JavascriptInterface public void shareText(String text){runOnUiThread(()->{Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_TEXT,text);startActivity(Intent.createChooser(i,"WIFI Analyst"));});}
+  }
+  String clean(String s){return s==null?"Unavailable":s.replace("\"","");}
+  String localIp(){try{WifiManager w=(WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE);int v=w.getConnectionInfo().getIpAddress();return String.format(Locale.US,"%d.%d.%d.%d",v&255,(v>>8)&255,(v>>16)&255,(v>>24)&255);}catch(Exception e){return "Unavailable";}}
+  String gateway(){try{WifiManager w=(WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE);int v=w.getDhcpInfo().gateway;return String.format(Locale.US,"%d.%d.%d.%d",v&255,(v>>8)&255,(v>>16)&255,(v>>24)&255);}catch(Exception e){return "Unavailable";}}
+  long dns(String ip){try{byte[] q=new byte[29];int id=(int)(System.nanoTime()&65535);q[0]=(byte)(id>>8);q[1]=(byte)id;q[2]=1;q[5]=1;int p=12;for(String s:"example.com".split("\\.")){byte[] a=s.getBytes("US-ASCII");q[p++]=(byte)a.length;for(byte b:a)q[p++]=b;}q[p++]=0;q[p++]=0;q[p++]=1;q[p++]=0;q[p]=1;
+    byte[] buf=new byte[1500];long st=System.nanoTime();try(DatagramSocket ds=new DatagramSocket()){ds.setSoTimeout(2500);ds.send(new DatagramPacket(q,q.length,InetAddress.getByName(ip),53));DatagramPacket in=new DatagramPacket(buf,buf.length);ds.receive(in);if(in.getLength()<12||(buf[0]&255)!=(q[0]&255)||(buf[1]&255)!=(q[1]&255))return -1;int flags=((buf[2]&255)<<8)|(buf[3]&255);if((flags&0x8000)==0||(flags&15)!=0)return -1;return (System.nanoTime()-st)/1000000;}}catch(Exception e){return -1;}}
+  long ping(String host,int payload,boolean df){try{ArrayList<String> c=new ArrayList<>(Arrays.asList("ping","-c","1","-W","2","-s",String.valueOf(payload)));if(df){c.add("-M");c.add("do");}c.add(host);Process p=new ProcessBuilder(c).redirectErrorStream(true).start();BufferedReader br=new BufferedReader(new InputStreamReader(p.getInputStream()));StringBuilder sb=new StringBuilder();String line;while((line=br.readLine())!=null)sb.append(line).append("\\n");String out=sb.toString();int code=p.waitFor();if(code!=0||!out.contains("bytes from"))return -1;java.util.regex.Matcher m=java.util.regex.Pattern.compile("time[=<]([0-9.]+)").matcher(out);if(m.find())return (long)Double.parseDouble(m.group(1));return 1;}catch(Exception e){return -1;}}
+  void js(String s){runOnUiThread(()->{if(web!=null)web.evaluateJavascript(s,null);});}
+  @Override public void onBackPressed(){if(web!=null){web.evaluateJavascript("(function(){var active=document.querySelector('.section.active');if(active&&active.id!=='home'){goHome();return 'handled';}return 'home';})()",value->{if(value==null||!value.contains("handled"))MainActivity.super.onBackPressed();});}else{super.onBackPressed();}}
+  @Override public void onDestroy(){pool.shutdownNow();if(web!=null)web.destroy();super.onDestroy();}
+  static class HandlerCompat {}
+}
