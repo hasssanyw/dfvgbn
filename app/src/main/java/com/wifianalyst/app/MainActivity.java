@@ -57,16 +57,62 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void wifiInfo(){pool.execute(()->{JSONObject o=new JSONObject();try{WifiManager wm=(WifiManager)getApplicationContext().getSystemService(Context.WIFI_SERVICE);WifiInfo wi=wm.getConnectionInfo();o.put("ssid",clean(wi.getSSID()));o.put("bssid",clean(wi.getBSSID()));o.put("rssi",wi.getRssi());o.put("frequency",wi.getFrequency());o.put("linkSpeed",wi.getLinkSpeed());}catch(Exception e){}js("window.wifiCb("+o.toString()+")");});}
     @JavascriptInterface public void scanWifiSpectrum(){pool.execute(()->{
       JSONObject out=new JSONObject();JSONArray networks=new JSONArray();
+      android.content.BroadcastReceiver scanReceiver=null;
+      boolean freshResults=false;
       try{
         WifiManager wm=(WifiManager)getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         WifiInfo wi=wm.getConnectionInfo();JSONObject current=new JSONObject();
         current.put("ssid",clean(wi.getSSID()));current.put("bssid",clean(wi.getBSSID()));current.put("rssi",wi.getRssi());current.put("frequency",wi.getFrequency());current.put("linkSpeed",wi.getLinkSpeed());
-        // Request a fresh scan; Android may throttle or reject it, so use the latest cached results.
-        try{wm.startScan();Thread.sleep(2200);}catch(Exception ignored){}
+
+        if(android.os.Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){
+          out.put("scanStatus","permission_denied");
+        }else{
+          final CountDownLatch scanFinished=new CountDownLatch(1);
+          final java.util.concurrent.atomic.AtomicBoolean updated=new java.util.concurrent.atomic.AtomicBoolean(false);
+          final android.content.IntentFilter filter=new android.content.IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION);
+          scanReceiver=new android.content.BroadcastReceiver(){
+            @Override public void onReceive(Context context,Intent intent){
+              if(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION.equals(intent.getAction())){
+                boolean changed=intent.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED,false);
+                updated.set(changed);
+                scanFinished.countDown();
+              }
+            }
+          };
+          try{
+            if(android.os.Build.VERSION.SDK_INT>=33)getApplicationContext().registerReceiver(scanReceiver,filter,Context.RECEIVER_EXPORTED);
+            else getApplicationContext().registerReceiver(scanReceiver,filter);
+            boolean started=wm.startScan();
+            if(started){
+              boolean completed=scanFinished.await(12,TimeUnit.SECONDS);
+              freshResults=completed && updated.get();
+              out.put("scanStatus",freshResults?"fresh_results":"scan_not_updated");
+            }else{
+              out.put("scanStatus","scan_rejected_or_throttled");
+            }
+          }catch(SecurityException e){
+            out.put("scanStatus","permission_or_system_restriction");
+          }catch(InterruptedException e){
+            Thread.currentThread().interrupt();
+            out.put("scanStatus","scan_interrupted");
+          }finally{
+            if(scanReceiver!=null){try{getApplicationContext().unregisterReceiver(scanReceiver);}catch(Exception ignored){} scanReceiver=null;}
+          }
+        }
+
+        // Read results after the scan broadcast (or use Android's cache if the scan was rejected/timed out).
         List<android.net.wifi.ScanResult> scans=wm.getScanResults();
-        if(scans!=null)for(android.net.wifi.ScanResult sr:scans){try{JSONObject n=new JSONObject();n.put("ssid",clean(sr.SSID));n.put("bssid",clean(sr.BSSID));n.put("frequency",sr.frequency);n.put("level",sr.level);n.put("channelWidth",android.os.Build.VERSION.SDK_INT>=23?sr.channelWidth:0);networks.put(n);}catch(Exception ignored){}}
-        out.put("current",current);out.put("networks",networks);out.put("scanCount",networks.length());
-      }catch(Exception e){try{out.put("error",e.getClass().getSimpleName());out.put("current",new JSONObject());out.put("networks",networks);}catch(Exception ignored){}}
+        if(scans!=null)for(android.net.wifi.ScanResult sr:scans){try{
+          JSONObject n=new JSONObject();n.put("ssid",clean(sr.SSID));n.put("bssid",clean(sr.BSSID));n.put("frequency",sr.frequency);n.put("level",sr.level);
+          n.put("channelWidth",android.os.Build.VERSION.SDK_INT>=23?sr.channelWidth:0);
+          if(android.os.Build.VERSION.SDK_INT>=17)n.put("timestamp",sr.timestamp);
+          networks.put(n);
+        }catch(Exception ignored){}}
+        out.put("current",current);out.put("networks",networks);out.put("scanCount",networks.length());out.put("freshResults",freshResults);
+      }catch(Exception e){
+        if(scanReceiver!=null){try{getApplicationContext().unregisterReceiver(scanReceiver);}catch(Exception ignored){}}
+        try{out.put("error",e.getClass().getSimpleName());out.put("scanStatus","scan_error");out.put("current",new JSONObject());out.put("networks",networks);out.put("scanCount",networks.length());out.put("freshResults",false);}catch(Exception ignored){}
+      }
       js("window.spectrumCb("+out.toString()+")");
     });}
     @JavascriptInterface public void shareText(String text){runOnUiThread(()->{Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_TEXT,text);startActivity(Intent.createChooser(i,"WIFI Analyst"));});}
