@@ -791,6 +791,24 @@ pre#reportText {
   overflow-x: auto;
 }
 
+
+/* Wi-Fi spectrum analysis panels */
+.spectrum-legend{display:flex;gap:12px;flex-wrap:wrap;color:var(--text-secondary);font-size:11px;margin:8px 0}
+.spectrum-legend span{display:inline-flex;align-items:center;gap:5px}
+.legend-dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:var(--accent)}
+.graph-wrap{width:100%;overflow:hidden;border-radius:16px;background:var(--glass-input);border:1px solid var(--rim-mid);padding:10px;margin-top:10px}
+.graph-wrap svg{display:block;width:100%;height:auto;min-height:150px}
+.channel-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.channel-chip{padding:10px 6px;border-radius:14px;background:var(--glass-input);border:1px solid var(--rim-mid);text-align:center;min-width:0}
+.channel-chip b{display:block;color:var(--accent);font-size:16px;direction:ltr}
+.channel-chip small{display:block;color:var(--text-secondary);font-size:10px;margin-top:3px}
+.recommend-card{padding:15px;border-radius:18px;background:linear-gradient(135deg,rgba(52,211,153,.16),rgba(90,200,250,.12));border:1px solid rgba(52,211,153,.3);margin-top:12px;line-height:1.8}
+.recommend-card strong{font-size:22px;color:var(--good);direction:ltr;display:inline-block}
+.channel-row{display:grid;grid-template-columns:58px 1fr 54px;gap:8px;align-items:center;margin:9px 0;font-size:12px;direction:ltr}
+.channel-track{height:9px;background:var(--glass-input);border-radius:99px;overflow:hidden;border:1px solid var(--rim-mid)}
+.channel-track i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--good),var(--warn),var(--bad))}
+@media(max-width:380px){.channel-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.channel-row{grid-template-columns:48px 1fr 46px}}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation: none !important;
@@ -956,6 +974,44 @@ pre#reportText {
     </div>
   </div>
 
+
+  <!-- CHANNEL WIDTH SECTION -->
+  <div id="chwidth" class="section">
+    <div class="card lg-surface">
+      <div class="card-head"><h3 data-i="widthTitle">محلل Channel Width</h3></div>
+      <p class="muted" data-i="widthDesc">تحليل نطاق الشبكة والإشارة والازدحام لتقدير عرض القناة الأنسب.</p>
+      <button class="btn" onclick="runSpectrumAnalysis()" data-i="analyzeSpectrum">فحص الطيف وتحليل عرض القناة</button>
+      <div id="widthStatus" class="note"></div>
+      <div id="widthRecommendation"></div>
+    </div>
+    <div class="card lg-surface">
+      <div class="card-head"><h3 data-i="widthCompare">مقارنة عروض القناة</h3></div>
+      <div id="widthStats" class="statgrid"></div>
+      <div id="widthGraph" class="graph-wrap"></div>
+      <div id="widthRows"></div>
+      <p class="note" data-i="widthCaveat">النتيجة تقديرية مبنية على الشبكات التي رصدها الهاتف، وليست قياساً مباشراً لأداء كل عرض. يعتمد الدعم الفعلي على الراوتر والجهاز.</p>
+    </div>
+  </div>
+
+  <!-- BEST CHANNEL SECTION -->
+  <div id="channel" class="section">
+    <div class="card lg-surface">
+      <div class="card-head"><h3 data-i="channelTitle">مستشار أفضل قناة Wi-Fi</h3></div>
+      <p class="muted" data-i="channelDesc">يرصد القنوات المشغولة ويقارن قوة الشبكات المجاورة والتداخل المتوقع.</p>
+      <button class="btn" onclick="runChannelAnalysis()" data-i="scanChannels">مسح الشبكات واختيار أفضل قناة</button>
+      <div id="channelStatus" class="note"></div>
+      <div id="channelRecommendation"></div>
+    </div>
+    <div class="card lg-surface">
+      <div class="card-head"><h3 data-i="channelMap">خريطة ازدحام القنوات</h3></div>
+      <div id="channelBand" class="row"></div>
+      <div id="channelGraph" class="graph-wrap"></div>
+      <div id="channelRanking"></div>
+      <div id="channelNetworks" style="margin-top:12px"></div>
+      <p class="note" data-i="channelCaveat">اختر القناة المقترحة يدوياً من إعدادات الراوتر. قد تختلف النتائج حسب مكان الهاتف ووقت الفحص، وبعض الأجهزة لا تعرض كل الشبكات.</p>
+    </div>
+  </div>
+
   <!-- REPORT SECTION -->
   <div id="report" class="section">
     <div class="card lg-surface">
@@ -1043,18 +1099,18 @@ const globalDns=[
 
 let custom=JSON.parse(localStorage.customDns||"[]"), results={},busy=false,stopFlag=false,history=JSON.parse(localStorage.history||"[]"),report="";
 const $=id=>document.getElementById(id);
-const keys=["home","dns","mtu","packet","speed","devices","wifi","report","history","settings"];
+const keys=["home","dns","mtu","packet","speed","devices","wifi","chwidth","channel","report","history","settings"];
 const labels={
-  ar:["الرئيسية","DNS","MTU","فقدان الحزم","السرعة","الأجهزة","Wi-Fi","التقرير","السجل","الإعدادات"],
-  en:["Home","DNS","MTU","Packet Loss","Speed","Devices","Wi-Fi","Report","History","Settings"]
+  ar:["الرئيسية","DNS","MTU","فقدان الحزم","السرعة","الأجهزة","Wi-Fi","عرض القناة","أفضل قناة","التقرير","السجل","الإعدادات"],
+  en:["Home","DNS","MTU","Packet Loss","Speed","Devices","Wi-Fi","Channel Width","Best Channel","Report","History","Settings"]
 };
 const dockLabels={
   ar:["الرئيسية","DNS","MTU","السرعة","الأدوات"],
   en:["Home","DNS","MTU","Speed","More"]
 };
 const tileSubs={
-  ar:{dns:"أسرع خادم استجابة",mtu:"حجم الحزمة الأمثل",packet:"استقرار الاتصال",speed:"قياس التحميل والرفع",devices:"كشف المتصلين",wifi:"قوة الإشارة والتردد",report:"تصدير ومشاركة",history:"نتائجك السابقة",settings:"اللغة والمظهر"},
-  en:{dns:"Fastest resolver",mtu:"Optimal packet size",packet:"Stability & jitter",speed:"Download & upload",devices:"Local LAN scan",wifi:"Signal & frequency",report:"Export & share",history:"Past benchmarks",settings:"Language & theme"}
+  ar:{dns:"أسرع خادم استجابة",mtu:"حجم الحزمة الأمثل",packet:"استقرار الاتصال",speed:"قياس التحميل والرفع",devices:"كشف المتصلين",wifi:"قوة الإشارة والتردد",chwidth:"اختيار عرض القناة الأنسب",channel:"اكتشاف أقل القنوات ازدحاماً",report:"تصدير ومشاركة",history:"نتائجك السابقة",settings:"اللغة والمظهر"},
+  en:{dns:"Fastest resolver",mtu:"Optimal packet size",packet:"Stability & jitter",speed:"Download & upload",devices:"Local LAN scan",wifi:"Signal & frequency",chwidth:"Find the most suitable channel width",channel:"Find the least congested channel",report:"Export & share",history:"Past benchmarks",settings:"Language & theme"}
 };
 
 const svgIcons={
@@ -1064,14 +1120,16 @@ const svgIcons={
   speed:`<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>`,
   devices:`<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`,
   wifi:`<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>`,
+  chwidth:`<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20V9M9 20V4M15 20v-7M21 20V7"/><path d="M1 20h22"/></svg>`,
+  channel:`<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 2v2M22 12h-2M12 22v-2M2 12h2"/></svg>`,
   report:`<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`,
   history:`<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`,
   settings:`<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`
 };
 
 const dict={
-ar:{tagline:"تحليل الشبكة والإنترنت",welcome:"كل ما تحتاجه لفحص شبكتك",desc:"أدوات عملية لتحليل DNS وMTU والسرعة واستقرار الاتصال وإشارة Wi-Fi.",quickTitle:"ملخص الشبكة",dnsTitle:"محلل DNS",dnsDesc:"اختبار استعلام DNS حقيقي عبر UDP/53 إلى example.com.",runAll:"اختبار جميع الخوادم",stop:"إيقاف",servers:"الخوادم",tested:"تم اختبارها",best:"أفضل استجابة",manual:"إضافة DNS يدوي",add:"إضافة",ranking:"نتائج الخوادم",dnsNote:"الاختبار يقيس زمن استجابة استعلام DNS؛ قد تمنع بعض الشبكات أو الخوادم هذا النوع من الاستعلام.",mtuTitle:"مختبر MTU",start:"ابدأ الاختبار",mtuNote:"أفضل قيمة لمسار الاتصال إلى الهوست المختار؛ لا يغيّر التطبيق إعداد الراوتر. قد لا تدعم بعض إصدارات أندرويد اختبار DF.",packetTitle:"اختبار فقدان الحزم",speedTitle:"اختبار سرعة الإنترنت",speedNote:"يتطلب الاختبار اتصالاً بخدمة قياس خارجية ونقل بيانات فعلية.",refresh:"تحديث المعلومات",packetCountLabel:"عدد الحزم في الاختبار",devicesTitle:"الأجهزة المتصلة",scan:"فحص الشبكة المحلية",wifiTitle:"تحليل إشارة Wi-Fi",reportTitle:"تقرير الشبكة",makeReport:"إنشاء التقرير",share:"مشاركة التقرير",historyTitle:"سجل الاختبارات",clear:"مسح السجل",settingsTitle:"الإعدادات",settingsDesc:"اللغة والمظهر محفوظان على الجهاز.",customEmpty:"لا توجد خوادم يدوية بعد.",added:"تمت الإضافة",badIP:"عنوان IP غير صالح",name:"اسم",delete:"حذف",noData:"لا توجد نتائج بعد.",working:"جارٍ الاختبار...",saved:"تم حفظ النتيجة في السجل."},
-en:{tagline:"Network & Internet Analysis",welcome:"Everything you need to test your network",desc:"Practical tools for DNS, MTU, speed, connection stability and Wi-Fi signal analysis.",quickTitle:"Network overview",dnsTitle:"DNS Analyzer",dnsDesc:"Real DNS query test over UDP/53 to example.com.",runAll:"Test all DNS servers",stop:"Stop",servers:"Servers",tested:"Tested",best:"Best response",manual:"Add custom DNS",add:"Add",ranking:"Server results",dnsNote:"Measures DNS query response time; some networks or servers may block these queries.",mtuTitle:"MTU Analyzer",start:"Start test",mtuNote:"Best value for the route to the selected host; router settings are not changed. DF testing may be restricted on some Android versions.",packetTitle:"Packet Loss Test",speedTitle:"Internet Speed Test",speedNote:"Requires an external measurement service and real data transfer.",refresh:"Refresh information",packetCountLabel:"Packets per test",devicesTitle:"Connected Devices",scan:"Scan local network",wifiTitle:"Wi-Fi Signal Analyzer",reportTitle:"Network Report",makeReport:"Generate report",share:"Share report",historyTitle:"Test History",clear:"Clear history",settingsTitle:"Settings",settingsDesc:"Language and theme are saved on this device.",customEmpty:"No custom DNS servers yet.",added:"Added",badIP:"Invalid IP address",name:"Name",delete:"Delete",noData:"No results yet.",working:"Testing...",saved:"Result saved to history."}
+ar:{tagline:"تحليل الشبكة والإنترنت",welcome:"كل ما تحتاجه لفحص شبكتك",desc:"أدوات عملية لتحليل DNS وMTU والسرعة واستقرار الاتصال وإشارة Wi-Fi.",quickTitle:"ملخص الشبكة",dnsTitle:"محلل DNS",dnsDesc:"اختبار استعلام DNS حقيقي عبر UDP/53 إلى example.com.",runAll:"اختبار جميع الخوادم",stop:"إيقاف",servers:"الخوادم",tested:"تم اختبارها",best:"أفضل استجابة",manual:"إضافة DNS يدوي",add:"إضافة",ranking:"نتائج الخوادم",dnsNote:"الاختبار يقيس زمن استجابة استعلام DNS؛ قد تمنع بعض الشبكات أو الخوادم هذا النوع من الاستعلام.",mtuTitle:"مختبر MTU",start:"ابدأ الاختبار",mtuNote:"أفضل قيمة لمسار الاتصال إلى الهوست المختار؛ لا يغيّر التطبيق إعداد الراوتر. قد لا تدعم بعض إصدارات أندرويد اختبار DF.",packetTitle:"اختبار فقدان الحزم",speedTitle:"اختبار سرعة الإنترنت",speedNote:"يتطلب الاختبار اتصالاً بخدمة قياس خارجية ونقل بيانات فعلية.",refresh:"تحديث المعلومات",packetCountLabel:"عدد الحزم في الاختبار",devicesTitle:"الأجهزة المتصلة",scan:"فحص الشبكة المحلية",wifiTitle:"تحليل إشارة Wi-Fi",widthTitle:"محلل عرض القناة (Channel Width)",widthDesc:"يفحص تردد الشبكة وقوة الإشارة وسرعة الربط وازدحام الجيران لتقدير عرض القناة المناسب.",analyzeSpectrum:"فحص الطيف وتحليل عرض القناة",widthCompare:"مقارنة عروض القناة",widthCaveat:"التوصية تقديرية من نتائج المسح المتاحة، والدعم النهائي يعتمد على الراوتر والمنطقة التنظيمية.",channelTitle:"مستشار أفضل قناة Wi-Fi",channelDesc:"يقارن القنوات المتاحة بحسب قوة الشبكات المجاورة والتداخل المتوقع.",scanChannels:"مسح الشبكات واختيار أفضل قناة",channelMap:"خريطة ازدحام القنوات",channelCaveat:"التوصية لا تغيّر إعداد الراوتر تلقائياً؛ اضبط القناة يدوياً من لوحة تحكم الراوتر.",reportTitle:"تقرير الشبكة",makeReport:"إنشاء التقرير",share:"مشاركة التقرير",historyTitle:"سجل الاختبارات",clear:"مسح السجل",settingsTitle:"الإعدادات",settingsDesc:"اللغة والمظهر محفوظان على الجهاز.",customEmpty:"لا توجد خوادم يدوية بعد.",added:"تمت الإضافة",badIP:"عنوان IP غير صالح",name:"اسم",delete:"حذف",noData:"لا توجد نتائج بعد.",working:"جارٍ الاختبار...",saved:"تم حفظ النتيجة في السجل."},
+en:{tagline:"Network & Internet Analysis",welcome:"Everything you need to test your network",desc:"Practical tools for DNS, MTU, speed, connection stability and Wi-Fi signal analysis.",quickTitle:"Network overview",dnsTitle:"DNS Analyzer",dnsDesc:"Real DNS query test over UDP/53 to example.com.",runAll:"Test all DNS servers",stop:"Stop",servers:"Servers",tested:"Tested",best:"Best response",manual:"Add custom DNS",add:"Add",ranking:"Server results",dnsNote:"Measures DNS query response time; some networks or servers may block these queries.",mtuTitle:"MTU Analyzer",start:"Start test",mtuNote:"Best value for the route to the selected host; router settings are not changed. DF testing may be restricted on some Android versions.",packetTitle:"Packet Loss Test",speedTitle:"Internet Speed Test",speedNote:"Requires an external measurement service and real data transfer.",refresh:"Refresh information",packetCountLabel:"Packets per test",devicesTitle:"Connected Devices",scan:"Scan local network",wifiTitle:"Wi-Fi Signal Analyzer",widthTitle:"Channel Width Analyzer",widthDesc:"Analyze band, signal, link speed and nearby network congestion to estimate a suitable width.",analyzeSpectrum:"Scan spectrum & analyze width",widthCompare:"Channel width comparison",widthCaveat:"This is an estimate from visible scan results. Actual support depends on your router and regulatory domain.",channelTitle:"Best Wi-Fi Channel Advisor",channelDesc:"Compare available channels by neighboring signal strength and estimated interference.",scanChannels:"Scan networks & find best channel",channelMap:"Channel congestion map",channelCaveat:"This recommendation does not change router settings. Apply it manually in your router control panel.",reportTitle:"Network Report",makeReport:"Generate report",share:"Share report",historyTitle:"Test History",clear:"Clear history",settingsTitle:"Settings",settingsDesc:"Language and theme are saved on this device.",customEmpty:"No custom DNS servers yet.",added:"Added",badIP:"Invalid IP address",name:"Name",delete:"Delete",noData:"No results yet.",working:"Testing...",saved:"Result saved to history."}
 };
 
 let lang=localStorage.lang||"ar",theme=localStorage.theme||"dark",activeSection="home";
@@ -1136,7 +1194,7 @@ function renderTiles(){
 }
 
 function renderMoreSheet(){
-  const moreKeys=["packet","devices","wifi","report","history","settings"];
+  const moreKeys=["packet","devices","wifi","chwidth","channel","report","history","settings"];
   $("sheetGrid").innerHTML=moreKeys.map(k=>{
     const idx=keys.indexOf(k);
     const isAct=activeSection===k?"active":"";
@@ -1396,6 +1454,21 @@ window.wifiCb=(wifi)=>{
     <div class="result"><span><b>BSSID</b></span><span>${wifi.bssid}</span></div>
   `;
 };
+
+
+function bandOf(freq){return freq>=5925?"6 GHz":freq>=4900?"5 GHz":freq>=2400?"2.4 GHz":"Unknown"}
+function channelOf(freq){if(freq>=5925)return Math.round((freq-5950)/5);if(freq>=4900)return Math.round((freq-5000)/5);if(freq===2484)return 14;if(freq>=2412&&freq<=2472)return Math.round((freq-2407)/5);return 0}
+function overlapFactor(a,b,width){const distance=Math.abs(a-b);const half=Math.max(2,width/10);return Math.max(0,1-distance/(half+1))}
+function normalizeNetworks(raw){return (raw||[]).map(n=>({ssid:n.ssid||"Hidden network",bssid:n.bssid||"",frequency:Number(n.frequency)||0,rssi:Number(n.level??n.rssi??-100),width:Number(n.channelWidth)||0,channel:channelOf(Number(n.frequency)||0),band:bandOf(Number(n.frequency)||0)})).filter(n=>n.frequency&&n.channel>0)}
+function drawBars(el,items,labelKey,valueKey,maxVal){if(!items.length){el.innerHTML='<div class="note">No scan data available.</div>';return}const w=640,h=190,left=30,right=12,top=16,bottom=34,plotH=h-top-bottom,slot=(w-left-right)/items.length,bw=Math.min(30,slot*.62);let bars=items.map((x,i)=>{let v=Math.max(0,Math.min(maxVal,x[valueKey]));let bh=v/maxVal*plotH;let xx=left+i*slot+(slot-bw)/2,yy=top+plotH-bh;return `<rect x="${xx}" y="${yy}" width="${bw}" height="${bh}" rx="5" fill="${v>70?'#fb7185':v>40?'#fbbf24':'#34d399'}" opacity=".88"><title>${x[labelKey]}: ${Math.round(v)}%</title></rect><text x="${xx+bw/2}" y="${h-12}" text-anchor="middle" fill="currentColor" font-size="11">${x[labelKey]}</text>`}).join('');el.innerHTML=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Channel congestion chart"><line x1="${left}" y1="${top+plotH}" x2="${w-right}" y2="${top+plotH}" stroke="currentColor" opacity=".25"/>${[0,25,50,75,100].map(v=>`<line x1="${left}" y1="${top+plotH-v/100*plotH}" x2="${w-right}" y2="${top+plotH-v/100*plotH}" stroke="currentColor" opacity=".10"/>`).join('')}${bars}</svg>`}
+function scoreChannel(candidate,networks,width){let score=0;for(const n of networks){if(n.band!==candidate.band)continue;let strength=Math.max(0,Math.min(1,(n.rssi+95)/55));let dist=Math.abs(n.channel-candidate.channel);let overlap=Math.max(0,1-dist/Math.max(2,width/5));score+=strength*overlap*100}return Math.min(100,score)}
+function channelCandidates(band){if(band==="2.4 GHz")return [1,6,11].map(c=>({channel:c,band}));if(band==="5 GHz")return [36,40,44,48,149,153,157,161].map(c=>({channel:c,band}));return [1,5,9,13,17,21,25,29,33,37,41,45,49,53,57,61,65,69,73,77,81,85,89,93,97,101,105,109,113,117,121,125,129,133,137,141,145,149,153,157,161,165,169,173,177].map(c=>({channel:c,band}));}
+function runSpectrumAnalysis(){if(!window.AndroidBridge||!AndroidBridge.scanWifiSpectrum){$('widthStatus').textContent=lang==='ar'?'ميزة المسح غير متاحة في نسخة Android الحالية.':'Wi-Fi scanning is unavailable in this Android build.';return}$('widthStatus').textContent=t('working');AndroidBridge.scanWifiSpectrum()}
+function runChannelAnalysis(){if(!window.AndroidBridge||!AndroidBridge.scanWifiSpectrum){$('channelStatus').textContent=lang==='ar'?'ميزة المسح غير متاحة في نسخة Android الحالية.':'Wi-Fi scanning is unavailable in this Android build.';return}$('channelStatus').textContent=t('working');AndroidBridge.scanWifiSpectrum()}
+window.spectrumCb=(payload)=>{let nets=normalizeNetworks(payload.networks||[]),wifi=payload.current||{},freq=Number(wifi.frequency)||0,band=bandOf(freq),channel=channelOf(freq),rssi=Number(wifi.rssi??-100),link=Number(wifi.linkSpeed)||0;nets=nets.filter(n=>!wifi.bssid||n.bssid.toLowerCase()!==String(wifi.bssid).toLowerCase());window.lastSpectrum={nets,wifi};renderWidthAnalysis(nets,{band,channel,rssi,link});renderChannelAnalysis(nets,{band,channel,rssi,link});};
+function renderWidthAnalysis(nets,cur){let options=cur.band==='2.4 GHz'?[20,40]:cur.band==='5 GHz'?[20,40,80,160]:cur.band==='6 GHz'?[20,40,80,160]:[];let rows=options.map(width=>{let load=nets.filter(n=>n.band===cur.band).reduce((sum,n)=>sum+Math.max(0,Math.min(1,(n.rssi+95)/55))*Math.max(0,1-Math.abs(n.channel-cur.channel)/Math.max(2,width/5))*100,0);let congestion=Math.min(100,load);let capacity=width/160*100;let penalty=cur.band==='2.4 GHz'&&width>20?18:0;let score=Math.max(0,Math.min(100,100-congestion*.72+capacity*.22-penalty));return {width,congestion:Math.round(congestion),score:Math.round(score)}}).sort((a,b)=>b.score-a.score);let best=rows[0];$('widthStatus').textContent=(lang==='ar'?`النطاق: ${cur.band} · القناة الحالية: ${cur.channel||'—'} · تم رصد ${nets.length} شبكة`:`Band: ${cur.band} · Current channel: ${cur.channel||'—'} · ${nets.length} networks detected`);$('widthRecommendation').innerHTML=best?`<div class="recommend-card"><div>${lang==='ar'?'العرض المقترح':'Recommended width'}</div><strong>${best.width} MHz</strong><div>${lang==='ar'?'درجة الملاءمة التقديرية':'Estimated suitability'}: ${best.score}/100</div><small>${lang==='ar'?'قوة الإشارة':'Signal'} ${cur.rssi} dBm · ${lang==='ar'?'سرعة الربط':'Link rate'} ${cur.link} Mbps</small></div>`:'';$('widthStats').innerHTML=`<div class="stat"><strong>${cur.band}</strong><small>${lang==='ar'?'النطاق':'Band'}</small></div><div class="stat"><strong>${cur.rssi} dBm</strong><small>${lang==='ar'?'الإشارة':'Signal'}</small></div><div class="stat"><strong>${cur.link} Mbps</strong><small>${lang==='ar'?'سرعة الربط':'Link speed'}</small></div>`;drawBars($('widthGraph'),rows.map(x=>({labelKey:String(x.width),valueKey:'score',...x})), 'width','score',100);$('widthRows').innerHTML=rows.map(x=>`<div class="channel-row"><b>${x.width} MHz</b><div class="channel-track"><i style="width:${x.score}%"></i></div><span>${x.score}/100</span></div>`).join('');save('Channel Width',`Recommended ${best?.width||'N/A'} MHz; ${cur.band}; ${nets.length} nearby networks`)}
+function renderChannelAnalysis(nets,cur){let bands=cur.band==='Unknown'?[...new Set(nets.map(n=>n.band))]:[cur.band];let band=bands.includes(cur.band)?cur.band:bands[0];if(!band){$('channelStatus').textContent=lang==='ar'?'تعذر تحديد نطاق الشبكة الحالية.':'Could not determine the current Wi-Fi band.';return}let candidates=channelCandidates(band).map(c=>({...c,score:scoreChannel(c,nets,band==='2.4 GHz'?20:40)})).sort((a,b)=>a.score-b.score);let best=candidates[0];$('channelStatus').textContent=(lang==='ar'?`النطاق الجاري تحليله: ${band} · الشبكات المكتشفة: ${nets.filter(n=>n.band===band).length}`:`Analyzing: ${band} · Networks detected: ${nets.filter(n=>n.band===band).length}`);$('channelRecommendation').innerHTML=best?`<div class="recommend-card"><div>${lang==='ar'?'أفضل قناة مرشحة':'Best candidate channel'}</div><strong>${best.channel}</strong><div>${band} · ${lang==='ar'?'مؤشر التداخل':'Interference index'} ${Math.round(best.score)}/100</div><small>${lang==='ar'?'كلما انخفض المؤشر كان أفضل':'Lower interference score is better'}</small></div>`:'';$('channelBand').innerHTML=`<span class="smallbtn">${band}</span><span class="muted">${lang==='ar'?'القنوات مرتبة من الأقل ازدحاماً':'Sorted from least congested'}</span>`;drawBars($('channelGraph'),candidates.slice(0,18).map(x=>({labelKey:String(x.channel),valueKey:'score',...x})),'channel','score',100);$('channelRanking').innerHTML=candidates.slice(0,8).map((x,i)=>`<div class="channel-row"><b>CH ${x.channel}</b><div class="channel-track"><i style="width:${Math.min(100,x.score)}%"></i></div><span>${Math.round(x.score)}%</span></div>`).join('');let visible=nets.filter(n=>n.band===band).sort((a,b)=>b.rssi-a.rssi).slice(0,12);$('channelNetworks').innerHTML=`<h3 style="font-size:14px">${lang==='ar'?'الشبكات المجاورة المرصودة':'Nearby networks detected'}</h3>`+(visible.length?visible.map(n=>`<div class="result"><span><b>${escapeHtml(n.ssid)}</b><br><small>CH ${n.channel} · ${n.frequency} MHz</small></span><b>${n.rssi} dBm</b></div>`).join(''):`<p class="muted">${lang==='ar'?'لم تُرصد شبكات أخرى في هذا النطاق.':'No other networks detected in this band.'}</p>`);save('Best Channel',`Band ${band}; suggested channel ${best?.channel||'N/A'}`)}
+function escapeHtml(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 
 function makeReport(){
   let data={date:new Date().toLocaleString(),dns:$("dnsPair").innerText,mtu:$("mtuResult").innerText,packet:$("packetResult").innerText,speed:$("speedInfo").innerText,wifi:$("wifiInfo").innerText};
