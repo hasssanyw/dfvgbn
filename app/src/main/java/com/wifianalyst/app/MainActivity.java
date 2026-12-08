@@ -26,7 +26,7 @@ public class MainActivity extends Activity {
     web.setWebChromeClient(new WebChromeClient());web.setWebViewClient(new WebViewClient());
     web.addJavascriptInterface(new Bridge(),"AndroidBridge");setContentView(web);web.loadUrl("file:///android_asset/index.html");
     if(android.os.Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)
-      requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_WIFI_STATE,Manifest.permission.ACCESS_NETWORK_STATE,Manifest.permission.CHANGE_WIFI_STATE},7);
+      requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},7);
   }
   class Bridge {
     @JavascriptInterface public void testDns(String ip){pool.execute(()->{long ms=dns(ip);js("window.dnsCb("+JSONObject.quote(ip)+","+ms+")");});}
@@ -61,11 +61,28 @@ public class MainActivity extends Activity {
       boolean freshResults=false;
       try{
         WifiManager wm=(WifiManager)getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        if(wm==null){out.put("scanStatus","wifi_service_unavailable");out.put("scanMessage","Android Wi-Fi service is unavailable");out.put("current",new JSONObject());out.put("networks",networks);out.put("scanCount",0);out.put("freshResults",false);js("window.spectrumCb("+out.toString()+")");return;}
         WifiInfo wi=wm.getConnectionInfo();JSONObject current=new JSONObject();
         current.put("ssid",clean(wi.getSSID()));current.put("bssid",clean(wi.getBSSID()));current.put("rssi",wi.getRssi());current.put("frequency",wi.getFrequency());current.put("linkSpeed",wi.getLinkSpeed());
 
-        if(android.os.Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){
+        boolean locationEnabled=true;
+        try{
+          LocationManager lm=(LocationManager)getSystemService(Context.LOCATION_SERVICE);
+          if(android.os.Build.VERSION.SDK_INT>=28) locationEnabled=lm!=null && lm.isLocationEnabled();
+          else locationEnabled=lm!=null && (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)||lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER));
+        }catch(Exception ignored){}
+        if(!wm.isWifiEnabled()){
+          out.put("scanStatus","wifi_disabled");
+          out.put("scanMessage","Wi-Fi is disabled on this device");
+        }else if(android.os.Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){
           out.put("scanStatus","permission_denied");
+          out.put("scanMessage","ACCESS_FINE_LOCATION is not granted");
+        }else if(android.os.Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.CHANGE_WIFI_STATE)!=PackageManager.PERMISSION_GRANTED){
+          out.put("scanStatus","change_wifi_permission_missing");
+          out.put("scanMessage","CHANGE_WIFI_STATE is not declared or granted in AndroidManifest.xml");
+        }else if(!locationEnabled){
+          out.put("scanStatus","location_services_disabled");
+          out.put("scanMessage","Android Location services are disabled");
         }else{
           final CountDownLatch scanFinished=new CountDownLatch(1);
           final java.util.concurrent.atomic.AtomicBoolean updated=new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -87,11 +104,14 @@ public class MainActivity extends Activity {
               boolean completed=scanFinished.await(12,TimeUnit.SECONDS);
               freshResults=completed && updated.get();
               out.put("scanStatus",freshResults?"fresh_results":"scan_not_updated");
+              out.put("scanMessage",freshResults?"Fresh scan results broadcast received":"No fresh scan results broadcast received before timeout");
             }else{
               out.put("scanStatus","scan_rejected_or_throttled");
+              out.put("scanMessage","WifiManager.startScan returned false; scan may be throttled or unavailable");
             }
           }catch(SecurityException e){
             out.put("scanStatus","permission_or_system_restriction");
+            out.put("scanMessage",String.valueOf(e.getMessage()));
           }catch(InterruptedException e){
             Thread.currentThread().interrupt();
             out.put("scanStatus","scan_interrupted");
@@ -102,16 +122,22 @@ public class MainActivity extends Activity {
 
         // Read results after the scan broadcast (or use Android's cache if the scan was rejected/timed out).
         List<android.net.wifi.ScanResult> scans=wm.getScanResults();
+        java.util.HashSet<String> seenBssids=new java.util.HashSet<>();
         if(scans!=null)for(android.net.wifi.ScanResult sr:scans){try{
+          String bssid=sr.BSSID==null?"":sr.BSSID.toLowerCase(Locale.US);
+          if(!bssid.isEmpty()&&!seenBssids.add(bssid))continue;
           JSONObject n=new JSONObject();n.put("ssid",clean(sr.SSID));n.put("bssid",clean(sr.BSSID));n.put("frequency",sr.frequency);n.put("level",sr.level);
           n.put("channelWidth",android.os.Build.VERSION.SDK_INT>=23?sr.channelWidth:0);
-          if(android.os.Build.VERSION.SDK_INT>=17)n.put("timestamp",sr.timestamp);
+          n.put("capabilities",sr.capabilities==null?"":sr.capabilities);
+          if(android.os.Build.VERSION.SDK_INT>=17){n.put("timestamp",sr.timestamp);long ageMs=Math.max(0,android.os.SystemClock.elapsedRealtime()-(sr.timestamp/1000L));n.put("ageMs",ageMs);}
           networks.put(n);
         }catch(Exception ignored){}}
+        if(networks.length()==0 && !out.has("scanMessage"))out.put("scanMessage","Android returned zero Wi-Fi scan results");
         out.put("current",current);out.put("networks",networks);out.put("scanCount",networks.length());out.put("freshResults",freshResults);
+        if(!out.has("scanStatus"))out.put("scanStatus","unknown");
       }catch(Exception e){
         if(scanReceiver!=null){try{getApplicationContext().unregisterReceiver(scanReceiver);}catch(Exception ignored){}}
-        try{out.put("error",e.getClass().getSimpleName());out.put("scanStatus","scan_error");out.put("current",new JSONObject());out.put("networks",networks);out.put("scanCount",networks.length());out.put("freshResults",false);}catch(Exception ignored){}
+        try{out.put("error",e.getClass().getSimpleName());out.put("scanStatus","scan_error");out.put("scanMessage",String.valueOf(e.getMessage()));out.put("current",new JSONObject());out.put("networks",networks);out.put("scanCount",networks.length());out.put("freshResults",false);}catch(Exception ignored){}
       }
       js("window.spectrumCb("+out.toString()+")");
     });}
