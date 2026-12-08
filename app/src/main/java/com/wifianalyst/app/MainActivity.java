@@ -26,7 +26,7 @@ public class MainActivity extends Activity {
     web.setWebChromeClient(new WebChromeClient());web.setWebViewClient(new WebViewClient());
     web.addJavascriptInterface(new Bridge(),"AndroidBridge");setContentView(web);web.loadUrl("file:///android_asset/index.html");
     if(android.os.Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)
-      requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_WIFI_STATE,Manifest.permission.ACCESS_NETWORK_STATE},7);
+      requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_WIFI_STATE,Manifest.permission.ACCESS_NETWORK_STATE,Manifest.permission.CHANGE_WIFI_STATE},7);
   }
   class Bridge {
     @JavascriptInterface public void testDns(String ip){pool.execute(()->{long ms=dns(ip);js("window.dnsCb("+JSONObject.quote(ip)+","+ms+")");});}
@@ -55,6 +55,20 @@ public class MainActivity extends Activity {
     });}
     @JavascriptInterface public void scanDevices(){pool.execute(()->{JSONArray arr=new JSONArray();String ip=localIp();ExecutorService workers=Executors.newFixedThreadPool(32);List<Future<JSONObject>> tasks=new ArrayList<>();try{if(!ip.matches("\\d{1,3}(\\.\\d{1,3}){3}")){js("window.devicesCb([])");workers.shutdownNow();return;}String prefix=ip.substring(0,ip.lastIndexOf('.')+1);for(int i=1;i<255;i++){final String target=prefix+i;tasks.add(workers.submit(()->{try{InetAddress a=InetAddress.getByName(target);if(a.isReachable(350)){JSONObject o=new JSONObject();o.put("ip",target);o.put("name","Device");return o;}}catch(Exception ignored){}return null;}));}long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(7);for(Future<JSONObject> f:tasks){long left=deadline-System.nanoTime();if(left<=0)break;try{JSONObject o=f.get(left,TimeUnit.NANOSECONDS);if(o!=null)arr.put(o);}catch(Exception ignored){}}}catch(Exception ignored){}finally{for(Future<?> f:tasks)if(!f.isDone())f.cancel(true);workers.shutdownNow();}js("window.devicesCb("+arr.toString()+")");});}
     @JavascriptInterface public void wifiInfo(){pool.execute(()->{JSONObject o=new JSONObject();try{WifiManager wm=(WifiManager)getApplicationContext().getSystemService(Context.WIFI_SERVICE);WifiInfo wi=wm.getConnectionInfo();o.put("ssid",clean(wi.getSSID()));o.put("bssid",clean(wi.getBSSID()));o.put("rssi",wi.getRssi());o.put("frequency",wi.getFrequency());o.put("linkSpeed",wi.getLinkSpeed());}catch(Exception e){}js("window.wifiCb("+o.toString()+")");});}
+    @JavascriptInterface public void scanWifiSpectrum(){pool.execute(()->{
+      JSONObject out=new JSONObject();JSONArray networks=new JSONArray();
+      try{
+        WifiManager wm=(WifiManager)getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        WifiInfo wi=wm.getConnectionInfo();JSONObject current=new JSONObject();
+        current.put("ssid",clean(wi.getSSID()));current.put("bssid",clean(wi.getBSSID()));current.put("rssi",wi.getRssi());current.put("frequency",wi.getFrequency());current.put("linkSpeed",wi.getLinkSpeed());
+        // Request a fresh scan; Android may throttle or reject it, so use the latest cached results.
+        try{wm.startScan();Thread.sleep(2200);}catch(Exception ignored){}
+        List<android.net.wifi.ScanResult> scans=wm.getScanResults();
+        if(scans!=null)for(android.net.wifi.ScanResult sr:scans){try{JSONObject n=new JSONObject();n.put("ssid",clean(sr.SSID));n.put("bssid",clean(sr.BSSID));n.put("frequency",sr.frequency);n.put("level",sr.level);n.put("channelWidth",android.os.Build.VERSION.SDK_INT>=23?sr.channelWidth:0);networks.put(n);}catch(Exception ignored){}}
+        out.put("current",current);out.put("networks",networks);out.put("scanCount",networks.length());
+      }catch(Exception e){try{out.put("error",e.getClass().getSimpleName());out.put("current",new JSONObject());out.put("networks",networks);}catch(Exception ignored){}}
+      js("window.spectrumCb("+out.toString()+")");
+    });}
     @JavascriptInterface public void shareText(String text){runOnUiThread(()->{Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_TEXT,text);startActivity(Intent.createChooser(i,"WIFI Analyst"));});}
   }
   String clean(String s){return s==null?"Unavailable":s.replace("\"","");}
