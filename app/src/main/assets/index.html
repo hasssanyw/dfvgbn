@@ -1460,11 +1460,31 @@ function bandOf(freq){return freq>=5925?"6 GHz":freq>=4900?"5 GHz":freq>=2400?"2
 function channelOf(freq){if(freq>=5925)return Math.round((freq-5950)/5);if(freq>=4900)return Math.round((freq-5000)/5);if(freq===2484)return 14;if(freq>=2412&&freq<=2472)return Math.round((freq-2407)/5);return 0}
 function overlapFactor(a,b,width){const distance=Math.abs(a-b);const half=Math.max(2,width/10);return Math.max(0,1-distance/(half+1))}
 function normalizeNetworks(raw){return (raw||[]).map(n=>({ssid:n.ssid||"Hidden network",bssid:n.bssid||"",frequency:Number(n.frequency)||0,rssi:Number(n.level??n.rssi??-100),width:Number(n.channelWidth)||0,channel:channelOf(Number(n.frequency)||0),band:bandOf(Number(n.frequency)||0)})).filter(n=>n.frequency&&n.channel>0)}
-function drawBars(el,items,labelKey,valueKey,maxVal){if(!items.length){el.innerHTML='<div class="note">No scan data available.</div>';return}const w=640,h=190,left=30,right=12,top=16,bottom=34,plotH=h-top-bottom,slot=(w-left-right)/items.length,bw=Math.min(30,slot*.62);let bars=items.map((x,i)=>{let v=Math.max(0,Math.min(maxVal,x[valueKey]));let bh=v/maxVal*plotH;let xx=left+i*slot+(slot-bw)/2,yy=top+plotH-bh;return `<rect x="${xx}" y="${yy}" width="${bw}" height="${bh}" rx="5" fill="${v>70?'#fb7185':v>40?'#fbbf24':'#34d399'}" opacity=".88"><title>${x[labelKey]}: ${Math.round(v)}%</title></rect><text x="${xx+bw/2}" y="${h-12}" text-anchor="middle" fill="currentColor" font-size="11">${x[labelKey]}</text>`}).join('');el.innerHTML=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Channel congestion chart"><line x1="${left}" y1="${top+plotH}" x2="${w-right}" y2="${top+plotH}" stroke="currentColor" opacity=".25"/>${[0,25,50,75,100].map(v=>`<line x1="${left}" y1="${top+plotH-v/100*plotH}" x2="${w-right}" y2="${top+plotH-v/100*plotH}" stroke="currentColor" opacity=".10"/>`).join('')}${bars}</svg>`}
+function drawBars(el,items,labelKey,valueKey,maxVal){if(!items.length){el.innerHTML=`<div class="note">${lang==='ar'?'لا توجد قنوات لعرضها.':'No channels to display.'}</div>`;return}const w=640,h=210,left=30,right=12,top=16,bottom=42,plotH=h-top-bottom,slot=(w-left-right)/items.length,bw=Math.min(34,slot*.62);let bars=items.map((x,i)=>{let v=Math.max(0,Math.min(maxVal,Number(x[valueKey])||0));let bh=Math.max(3,v/maxVal*plotH);let xx=left+i*slot+(slot-bw)/2,yy=top+plotH-bh;return `<rect x="${xx}" y="${yy}" width="${bw}" height="${bh}" rx="5" fill="${valueKey==='interference'?(v>=50?'#fb7185':v>=20?'#fbbf24':'#34d399'):(v<50?'#fb7185':v<75?'#fbbf24':'#34d399')}" opacity=".9"><title>${x[labelKey]}: ${Math.round(v)}%</title></rect><text x="${xx+bw/2}" y="${h-13}" text-anchor="middle" fill="currentColor" font-size="10">${x[labelKey]}</text>`}).join('');el.innerHTML=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Estimated channel interference percentage chart"><line x1="${left}" y1="${top+plotH}" x2="${w-right}" y2="${top+plotH}" stroke="currentColor" opacity=".25"/>${[0,25,50,75,100].map(v=>`<line x1="${left}" y1="${top+plotH-v/100*plotH}" x2="${w-right}" y2="${top+plotH-v/100*plotH}" stroke="currentColor" opacity=".10"/>`).join('')}${bars}</svg>`}
 function channelCenterMHz(band,channel){if(band==='2.4 GHz')return channel===14?2484:2407+channel*5;if(band==='5 GHz')return 5000+channel*5;if(band==='6 GHz')return 5950+channel*5;return 0}
 function scanWidthMHz(widthCode){return ({0:20,1:40,2:80,3:160,4:160})[Number(widthCode)]||20}
-function scoreChannel(candidate,networks,width){const center=channelCenterMHz(candidate.band,candidate.channel),half=width/2;let score=0;for(const n of networks){if(n.band!==candidate.band)continue;const otherCenter=Number(n.frequency)||channelCenterMHz(n.band,n.channel),otherWidth=scanWidthMHz(n.width),overlap=Math.max(0,Math.min(center+half,otherCenter+otherWidth/2)-Math.max(center-half,otherCenter-otherWidth/2));if(!overlap)continue;const strength=Math.max(0,Math.min(1,(n.rssi+100)/60));score+=strength*(overlap/Math.min(width,otherWidth))*100;}return Math.min(100,score)}
-function channelCandidates(band){if(band==="2.4 GHz")return [1,6,11].map(c=>({channel:c,band}));if(band==="5 GHz")return [36,40,44,48,52,56,60,64,100,104,108,112,116,120,124,128,132,136,140,144,149,153,157,161,165,169,173,177].map(c=>({channel:c,band}));if(band==="6 GHz")return Array.from({length:59},(_,i)=>1+i*4).map(c=>({channel:c,band}));return [];}
+function channelInterference(candidate,networks){
+  let load=0;
+  for(const n of networks){
+    if(n.band!==candidate.band)continue;
+    const distance=Math.abs(Number(n.channel)-Number(candidate.channel));
+    const radius=candidate.band==='2.4 GHz'?6.5:4.5+Math.max(0,(scanWidthMHz(n.width)-20)/20);
+    const overlap=Math.max(0,1-distance/radius);
+    if(overlap<=0)continue;
+    const signal=Math.max(0,Math.min(1,(Number(n.rssi)+100)/60));
+    const widthFactor=Math.min(1.8,Math.max(1,scanWidthMHz(n.width)/20));
+    load+=signal*overlap*28*widthFactor;
+  }
+  return Math.min(100,load);
+}
+function scoreChannel(candidate,networks){return channelInterference(candidate,networks)}
+function channelCandidates(band){
+  if(band==='2.4 GHz')return [1,6,11].map(channel=>({channel,band}));
+  // Restrict the 5 GHz recommendation list to channels 36–48 as requested.
+  if(band==='5 GHz')return [36,40,44,48].map(channel=>({channel,band}));
+  if(band==='6 GHz')return Array.from({length:59},(_,i)=>1+i*4).map(channel=>({channel,band}));
+  return [];
+}
 function runSpectrumAnalysis(){if(!window.AndroidBridge||!AndroidBridge.scanWifiSpectrum){$('widthStatus').textContent=lang==='ar'?'ميزة المسح غير متاحة في نسخة Android الحالية.':'Wi-Fi scanning is unavailable in this Android build.';return}$('widthStatus').textContent=t('working');AndroidBridge.scanWifiSpectrum()}
 function runChannelAnalysis(){if(!window.AndroidBridge||!AndroidBridge.scanWifiSpectrum){$('channelStatus').textContent=lang==='ar'?'ميزة المسح غير متاحة في نسخة Android الحالية.':'Wi-Fi scanning is unavailable in this Android build.';return}$('channelStatus').textContent=t('working');AndroidBridge.scanWifiSpectrum()}
 window.spectrumCb=(payload)=>{
@@ -1535,21 +1555,40 @@ function renderWidthAnalysis(nets,cur,scan={}){
   save('Channel Width',`Band ${cur.band}; ${best?`estimated ${best.width} MHz`:'unavailable'}; ${bandNets.length} neighboring networks in band; scan ${scan.status}`);
 }
 function renderChannelAnalysis(nets,cur,scan={}){
-  const band=cur.band!=='Unknown'?cur.band:(nets[0]?.band||'');
-  if(!band){$('channelStatus').textContent=lang==='ar'?'تعذر تحديد نطاق الشبكة الحالية.':'Could not determine the current Wi-Fi band.';return;}
-  const bandNets=nets.filter(n=>n.band===band);
-  const candidates=channelCandidates(band).map(c=>({...c,score:scoreChannel(c,bandNets,20)})).sort((a,b)=>a.score-b.score||a.channel-b.channel);
-  const bestScore=candidates.length?candidates[0].score:null;
-  const tied=bestScore!==null?candidates.filter(x=>Math.abs(x.score-bestScore)<0.01):[];
-  const hasCompetition=bandNets.length>0;
-  $('channelStatus').textContent=(lang==='ar'?`النطاق الجاري تحليله: ${band} · الشبكات المجاورة في النطاق: ${bandNets.length} · إجمالي نتائج Android: ${scan.count||0}`:`Analyzing: ${band} · Nearby networks in band: ${bandNets.length} · Total Android results: ${scan.count||0}`)+`\n${scanStatusText(scan)}`;
-  $('channelRecommendation').innerHTML=!candidates.length?`<div class="note">${lang==='ar'?'لا توجد قنوات مرشحة معروفة لهذا النطاق.':'No known channel candidates for this band.'}</div>`:hasCompetition?`<div class="recommend-card"><div>${lang==='ar'?'أفضل قناة مرشحة حسب الشبكات المرصودة':'Best candidate from detected networks'}</div><strong>${candidates[0].channel}</strong><div>${band} · ${lang==='ar'?'مؤشر التداخل التقديري':'Estimated interference index'} ${Math.round(candidates[0].score)}/100</div><small>${lang==='ar'?'كلما انخفض المؤشر كان أفضل. النتيجة تقديرية وليست قياساً لإشغال الهواء.':'Lower is better. This is an estimate, not an airtime-utilization measurement.'}</small></div>`:`<div class="recommend-card"><div>${lang==='ar'?'لم يُرصد منافسون في نطاقك':'No competing networks detected in this band'}</div><strong>${tied.slice(0,6).map(x=>x.channel).join(' · ')||'—'}</strong><div>${lang==='ar'?'القنوات المرشحة متعادلة؛ لا توجد بيانات تبرر اختيار قناة واحدة أفضل من الأخرى.':'Candidates are tied; scan data does not justify choosing one channel over another.'}</div><small>${lang==='ar'?'يمكنك إبقاء القناة الحالية ما دامت الشبكة مستقرة.':'Keep the current channel if your connection is stable.'}</small></div>`;
-  $('channelBand').innerHTML=`<span class="smallbtn">${band}</span><span class="muted">${lang==='ar'?'القنوات مرتبة حسب التداخل التقديري':'Channels ranked by estimated interference'}</span>`;
-  drawBars($('channelGraph'),candidates.slice(0,18).map(x=>({labelKey:String(x.channel),valueKey:'score',...x})),'channel','score',100);
-  $('channelRanking').innerHTML=candidates.length?candidates.slice(0,8).map(x=>`<div class="channel-row"><b>CH ${x.channel}</b><div class="channel-track"><i style="width:${Math.min(100,x.score)}%"></i></div><span>${Math.round(x.score)}%</span></div>`).join(''):`<p class="muted">${lang==='ar'?'لا توجد قنوات مرشحة لهذا النطاق.':'No channel candidates for this band.'}</p>`;
+  const bands=[];
+  if(cur.band&&cur.band!=='Unknown')bands.push(cur.band);
+  for(const n of nets){if(n.band!=='Unknown'&&!bands.includes(n.band))bands.push(n.band)}
+  const supported=bands.filter(b=>channelCandidates(b).length);
+  if(!supported.length){
+    $('channelStatus').textContent=lang==='ar'?'تعذر تحديد نطاقات Wi-Fi المتاحة من نتائج الاتصال والمسح.':'Could not determine available Wi-Fi bands from connection and scan results.';
+    $('channelRecommendation').innerHTML='';$('channelGraph').innerHTML='';$('channelRanking').innerHTML='';return;
+  }
+  const all=[];
+  const perBand={};
+  for(const band of supported){
+    const bandNets=nets.filter(n=>n.band===band);
+    const rows=channelCandidates(band).map(c=>{
+      const interference=scoreChannel(c,bandNets);
+      return {...c,interference,quality:Math.max(0,100-interference)};
+    }).sort((a,b)=>b.quality-a.quality||a.channel-b.channel);
+    perBand[band]={rows,bandNets};
+    for(const row of rows)all.push({...row,chartLabel:(band==='2.4 GHz'?'2.4':band==='5 GHz'?'5':'6')+'·'+row.channel});
+  }
+  $('channelStatus').textContent=(lang==='ar'?`النطاقات التي جرى تحليلها: ${supported.join(' و ')} · الشبكات المجاورة: ${nets.length} · نتائج Android: ${scan.count||0}`:`Bands analyzed: ${supported.join(', ')} · Nearby networks: ${nets.length} · Android results: ${scan.count||0}`)+`\n${scanStatusText(scan)}`;
+  $('channelRecommendation').innerHTML=supported.map(band=>{
+    const {rows,bandNets}=perBand[band];const best=rows[0];
+    return `<div class="recommend-card" style="margin:8px 0"><div>${lang==='ar'?'أفضل قناة مقترحة — ':'Best recommended channel — '}${band}</div><strong>CH ${best.channel}</strong><div>${lang==='ar'?'الملاءمة':'Suitability'}: ${Math.round(best.quality)}% · ${lang==='ar'?'التداخل المقدّر':'Estimated interference'}: ${Math.round(best.interference)}%</div><small>${bandNets.length? (lang==='ar'?'التقدير مبني على الشبكات المرصودة في هذا النطاق':'Estimate based on detected networks in this band'):(lang==='ar'?'لم تُرصد شبكات منافسة في هذا النطاق؛ القنوات متعادلة تقريباً':'No competing networks detected in this band; candidates are effectively tied')}.</small></div>`;
+  }).join('');
+  $('channelBand').innerHTML=`<span class="smallbtn">${supported.join(' · ')}</span><span class="muted">${lang==='ar'?'الرسم يوضح نسبة التداخل المقدّرة؛ العمود الأعلى يعني تداخلاً أكبر':'Chart shows estimated interference; taller bars mean more interference'}</span>`;
+  const chartRows=all.map(x=>({label:x.chartLabel,interference:x.interference}));
+  drawBars($('channelGraph'),chartRows,'label','interference',100);
+  $('channelRanking').innerHTML=supported.map(band=>{
+    const rows=perBand[band].rows;
+    return `<div style="margin-top:12px"><h3 style="font-size:14px">${lang==='ar'?'ترتيب قنوات':'Channel ranking'} — ${band}</h3>`+rows.map((x,i)=>`<div class="channel-row"><b>${i+1===1?(lang==='ar'?'الأفضل':'Best'):'#'+(i+1)} · CH ${x.channel}</b><div class="channel-track"><i style="width:${Math.max(1,x.quality)}%"></i></div><span>${Math.round(x.quality)}%</span><small style="min-width:78px;text-align:end">${lang==='ar'?'تداخل':'Interference'} ${Math.round(x.interference)}%</small></div>`).join('')+'</div>';
+  }).join('');
   const visible=[...nets].sort((a,b)=>b.rssi-a.rssi).slice(0,20);
-  $('channelNetworks').innerHTML=`<h3 style="font-size:14px">${lang==='ar'?'كل الشبكات المجاورة المرصودة':'All detected nearby networks'}</h3><p class="muted">${lang==='ar'?'يُحسب التداخل مع الشبكات في نطاق التردد نفسه فقط. لا توفر واجهة Android هنا قياس إشغال الهواء أو الضجيج.':'Interference is calculated only against networks in the same frequency band. Android scan results do not provide airtime utilization or noise-floor measurements here.'}</p>`+(visible.length?visible.map(n=>{const currentFreq=Number(cur.frequency)||channelCenterMHz(cur.band,cur.channel),currentHalf=10,otherWidth=scanWidthMHz(n.width),overlap=cur.band===n.band?Math.max(0,Math.min(currentFreq+currentHalf,n.frequency+otherWidth/2)-Math.max(currentFreq-currentHalf,n.frequency-otherWidth/2)):0;const interference=overlap>0?(lang==='ar'?'تداخل ترددي محتمل':'Potential frequency overlap'):(lang==='ar'?'لا يوجد تداخل طيفي مباشر مقدّر':'No direct spectral overlap estimated');return `<div class="result"><span><b>${escapeHtml(n.ssid)}</b><br><small>${n.band} · CH ${n.channel} · ${n.frequency} MHz · ${otherWidth} MHz</small><br><small>${interference}</small></span><b>${n.rssi} dBm</b></div>`}).join(''):`<p class="muted">${lang==='ar'?'لم يسترجع Android أي شبكة مجاورة.':'Android returned no nearby networks.'}</p>`);
-  save('Best Channel',`Band ${band}; ${hasCompetition?`candidate ${candidates[0]?.channel??'—'}`:'no competing networks; tied candidates'}; ${bandNets.length} networks in band; scan ${scan.status}`);
+  $('channelNetworks').innerHTML=`<h3 style="font-size:14px">${lang==='ar'?'كل الشبكات المجاورة المرصودة':'All detected nearby networks'}</h3><p class="muted">${lang==='ar'?'يُقدّر التداخل من قرب القنوات وقوة الإشارة وعرض القناة المعلن من Android. لا يمثل ذلك قياساً مباشراً لإشغال الهواء أو الضجيج.':'Interference is estimated from channel proximity, signal strength and channel width reported by Android. This is not a direct airtime or noise-floor measurement.'}</p>`+(visible.length?visible.map(n=>{const currentFreq=Number(cur.frequency)||channelCenterMHz(cur.band,cur.channel),currentHalf=10,otherWidth=scanWidthMHz(n.width),overlap=cur.band===n.band?Math.max(0,Math.min(currentFreq+currentHalf,n.frequency+otherWidth/2)-Math.max(currentFreq-currentHalf,n.frequency-otherWidth/2)):0;const interference=overlap>0?(lang==='ar'?'تداخل ترددي محتمل':'Potential frequency overlap'):(lang==='ar'?'لا يوجد تداخل مباشر محسوب مع القناة الحالية':'No direct overlap calculated with current channel');return `<div class="result"><span><b>${escapeHtml(n.ssid)}</b><br><small>${n.band} · CH ${n.channel} · ${n.frequency} MHz · ${otherWidth} MHz</small><br><small>${interference}</small></span><b>${n.rssi} dBm</b></div>`}).join(''):`<p class="muted">${lang==='ar'?'لم يسترجع Android أي شبكة مجاورة.':'Android returned no nearby networks.'}</p>`);
+  save('Best Channel',`Bands ${supported.join(', ')}; ${supported.map(b=>b+': CH '+perBand[b].rows[0].channel+' ('+Math.round(perBand[b].rows[0].quality)+'%)').join('; ')}; ${nets.length} nearby networks; scan ${scan.status}`);
 }
 function escapeHtml(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 
