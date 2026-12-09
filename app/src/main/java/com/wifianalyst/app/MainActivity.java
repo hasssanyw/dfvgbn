@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
+import android.net.VpnService;
 import android.os.Bundle;
 import android.webkit.*;
 import android.location.LocationManager;
@@ -18,6 +19,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.json.*;
 
 public class MainActivity extends Activity {
+  static final int REQ_DNS_VPN=901;
+  String pendingDnsIp="";
   WebView web;
   ExecutorService pool=Executors.newFixedThreadPool(12);
   HandlerCompat handler;
@@ -28,7 +31,27 @@ public class MainActivity extends Activity {
     if(android.os.Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)
       requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},7);
   }
+  @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
+    super.onActivityResult(requestCode,resultCode,data);
+    if(requestCode==REQ_DNS_VPN){
+      if(resultCode==RESULT_OK && !pendingDnsIp.isEmpty()){
+        Intent i=new Intent(this,DnsVpnService.class);i.setAction(DnsVpnService.ACTION_START);i.putExtra(DnsVpnService.EXTRA_DNS,pendingDnsIp);
+        if(android.os.Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);
+        js("window.dnsVpnStateCb(true,"+JSONObject.quote(pendingDnsIp)+",null)");
+      }else js("window.dnsVpnStateCb(false,'',"+JSONObject.quote("VPN permission was not granted")+")");
+      pendingDnsIp="";
+    }
+  }
   class Bridge {
+    @JavascriptInterface public void requestDnsVpn(String ip){runOnUiThread(()->{
+      if(ip==null || !ip.matches("(?:[0-9]{1,3}\\.){3}[0-9]{1,3}")){js("window.dnsVpnStateCb(false,'','Invalid DNS IP')");return;}
+      Intent prepare=VpnService.prepare(MainActivity.this);
+      pendingDnsIp=ip;
+      if(prepare!=null)startActivityForResult(prepare,REQ_DNS_VPN);
+      else onActivityResult(REQ_DNS_VPN,RESULT_OK,null);
+    });}
+    @JavascriptInterface public void stopDnsVpn(){runOnUiThread(()->{Intent i=new Intent(MainActivity.this,DnsVpnService.class);i.setAction(DnsVpnService.ACTION_STOP);startService(i);js("window.dnsVpnStateCb(false,'',null)");});}
+    @JavascriptInterface public void getDnsVpnState(){js("window.dnsVpnStateCb("+DnsVpnService.active+","+JSONObject.quote(DnsVpnService.activeDns)+",null)");}
     @JavascriptInterface public void testDns(String ip){pool.execute(()->{long ms=dns(ip);js("window.dnsCb("+JSONObject.quote(ip)+","+ms+")");});}
     @JavascriptInterface public void testMtu(String host){pool.execute(()->{
       JSONArray rows=new JSONArray();int best=0;double bestAvg=1e9;
