@@ -174,6 +174,7 @@ body.light .orb {
 
 /* Floating Glass Header */
 .top {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -243,6 +244,8 @@ body.light .orb {
 .pill-btn:active {
   transform: scale(0.92);
 }
+
+.credit-byline{position:absolute;left:22px;bottom:7px;direction:ltr;font-size:13px;font-weight:400;letter-spacing:.15px;line-height:1;white-space:nowrap;color:var(--text-secondary);opacity:.88;pointer-events:none}
 
 /* Sections */
 .section {
@@ -535,6 +538,11 @@ select.input {
   transition: width 0.25s var(--ease-smooth);
 }
 
+.current-dns-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 4px;padding:12px 14px;border:1px solid var(--rim-mid);border-radius:16px;background:var(--glass-input)}
+.current-dns-toggle .copy{display:flex;flex-direction:column;gap:3px}.current-dns-toggle small{font-size:11px;color:var(--text-secondary)}
+.switch-control{position:relative;width:48px;height:28px;flex:0 0 48px}.switch-control input{opacity:0;width:0;height:0}.switch-control span{position:absolute;inset:0;border-radius:99px;background:#64748b;transition:.2s;cursor:pointer}.switch-control span:before{content:"";position:absolute;width:20px;height:20px;left:4px;top:4px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 1px 4px #0004}.switch-control input:checked+span{background:var(--good)}.switch-control input:checked+span:before{transform:translateX(20px)}
+.current-dns-result{border-color:rgba(34,197,94,.7)!important;background:rgba(34,197,94,.10)!important}.current-dns-result span:first-child>b{color:#22c55e}.current-dns-result .current-label{color:#22c55e;font-weight:800;font-size:11px;display:block;margin-top:3px}
+.channel-location-warning{padding:11px 13px;margin:10px 0;border-radius:13px;border:1px solid rgba(239,68,68,.4);background:rgba(239,68,68,.09);color:#ef4444;font-size:13px;font-weight:700;line-height:1.55}
 /* Result Rows */
 .result {
   padding: 12px 10px;
@@ -874,6 +882,7 @@ pre#reportText {
       <button class="pill-btn" onclick="toggleLang()" id="langBtn">EN</button>
       <button class="pill-btn" onclick="toggleTheme()" id="themeBtn">☀</button>
     </div>
+    <div class="credit-byline">By Hassan Zitouny</div>
   </header>
 
   <!-- HOME SECTION -->
@@ -899,6 +908,10 @@ pre#reportText {
         <h3 data-i="dnsTitle">محلل DNS</h3>
       </div>
       <div class="muted" data-i="dnsDesc">اختبار استعلام DNS حقيقي عبر UDP/53 إلى example.com.</div>
+      <div class="current-dns-toggle">
+        <div class="copy"><b id="currentDnsTitle">خادم DNS الحالي</b><small id="currentDnsHint">إضافة DNS المستخدم حالياً إلى الفحص</small></div>
+        <label class="switch-control" aria-label="Current DNS"><input id="currentDnsSwitch" type="checkbox" onchange="toggleCurrentDns(this.checked)"><span></span></label>
+      </div>
       <div class="row">
         <button class="btn" onclick="runDNS()" data-i="runAll">اختبار جميع الخوادم</button>
         <button class="btn alt" onclick="stopTests()" data-i="stop">إيقاف</button>
@@ -1033,6 +1046,7 @@ pre#reportText {
     <div class="card lg-surface">
       <div class="card-head"><h3 data-i="channelTitle">مستشار أفضل قناة Wi-Fi</h3></div>
       <p class="muted" data-i="channelDesc">يرصد القنوات المشغولة ويقارن قوة الشبكات المجاورة والتداخل المتوقع.</p>
+      <div id="channelLocationWarning" class="channel-location-warning" hidden></div>
       <button class="btn" onclick="runChannelAnalysis()" data-i="scanChannels">مسح الشبكات واختيار أفضل قناة</button>
       <div id="channelStatus" class="note"></div>
       <div id="channelRecommendation"></div>
@@ -1132,7 +1146,7 @@ const globalDns=[
 ["Turkey","213.74.0.1"],["Turkey","213.74.1.1"]
 ];
 
-let custom=JSON.parse(localStorage.customDns||"[]"), results={},busy=false,stopFlag=false,history=JSON.parse(localStorage.history||"[]"),report="";
+let custom=JSON.parse(localStorage.customDns||"[]"), results={},busy=false,stopFlag=false,history=JSON.parse(localStorage.history||"[]"),report="",currentDnsIp="",currentDnsEnabled=localStorage.currentDnsEnabled==="1";
 const $=id=>document.getElementById(id);
 const keys=["home","dns","mtu","packet","speed","devices","wifi","chwidth","channel","report","history","settings"];
 const labels={
@@ -1163,8 +1177,8 @@ const svgIcons={
 };
 
 const dict={
-ar:{tagline:"تحليل الشبكة والإنترنت",welcome:"كل ما تحتاجه لفحص شبكتك",desc:"أدوات عملية لتحليل DNS وMTU والسرعة واستقرار الاتصال وإشارة Wi-Fi.",quickTitle:"ملخص الشبكة",dnsTitle:"محلل DNS",dnsDesc:"اختبار استعلام DNS حقيقي عبر UDP/53 إلى example.com.",runAll:"اختبار جميع الخوادم",stop:"إيقاف",servers:"الخوادم",tested:"تم اختبارها",best:"أفضل استجابة",manual:"إضافة DNS يدوي",manualAdd:"إضافة يدوي",dnsChanger:"مغيّر DNS عبر VPN",chooseDns:"اختر خادم DNS للاتصال",pickDnsHint:"اختر خادم DNS من النتائج بالأسفل للاتصال به مباشرة.",connect:"اتصال",disconnect:"قطع الاتصال",vpnDisconnected:"غير متصل",vpnConnecting:"جارٍ الاتصال بخادم DNS...",vpnConnected:"متصل عبر VPN محلي",vpnError:"تعذر تشغيل اتصال DNS VPN",add:"إضافة",ranking:"نتائج الخوادم",dnsNote:"الاختبار يقيس زمن استجابة استعلام DNS؛ قد تمنع بعض الشبكات أو الخوادم هذا النوع من الاستعلام.",mtuTitle:"مختبر MTU",start:"ابدأ الاختبار",mtuNote:"أفضل قيمة لمسار الاتصال إلى الهوست المختار؛ لا يغيّر التطبيق إعداد الراوتر. قد لا تدعم بعض إصدارات أندرويد اختبار DF.",packetTitle:"اختبار فقدان الحزم",speedTitle:"اختبار سرعة الإنترنت",speedNote:"يتطلب الاختبار اتصالاً بخدمة قياس خارجية ونقل بيانات فعلية.",refresh:"تحديث المعلومات",packetCountLabel:"عدد الحزم في الاختبار",devicesTitle:"الأجهزة المتصلة",scan:"فحص الشبكة المحلية",wifiTitle:"تحليل إشارة Wi-Fi",widthTitle:"محلل عرض القناة (Channel Width)",widthDesc:"يفحص تردد الشبكة وقوة الإشارة وسرعة الربط وازدحام الجيران لتقدير عرض القناة المناسب.",analyzeSpectrum:"فحص الطيف وتحليل عرض القناة",widthCompare:"مقارنة عروض القناة",widthCaveat:"التوصية تقديرية من نتائج المسح المتاحة، والدعم النهائي يعتمد على الراوتر والمنطقة التنظيمية.",channelTitle:"مستشار أفضل قناة Wi-Fi",channelDesc:"يقارن القنوات المتاحة بحسب قوة الشبكات المجاورة والتداخل المتوقع.",scanChannels:"مسح الشبكات واختيار أفضل قناة",channelMap:"خريطة ازدحام القنوات",channelCaveat:"التوصية لا تغيّر إعداد الراوتر تلقائياً؛ اضبط القناة يدوياً من لوحة تحكم الراوتر.",reportTitle:"تقرير الشبكة",makeReport:"إنشاء التقرير",share:"مشاركة التقرير",historyTitle:"سجل الاختبارات",clear:"مسح السجل",settingsTitle:"الإعدادات",settingsDesc:"اللغة والمظهر محفوظان على الجهاز.",customEmpty:"لا توجد خوادم يدوية بعد.",added:"تمت الإضافة",badIP:"عنوان IP غير صالح",name:"اسم",delete:"حذف",noData:"لا توجد نتائج بعد.",working:"جارٍ الاختبار...",saved:"تم حفظ النتيجة في السجل."},
-en:{tagline:"Network & Internet Analysis",welcome:"Everything you need to test your network",desc:"Practical tools for DNS, MTU, speed, connection stability and Wi-Fi signal analysis.",quickTitle:"Network overview",dnsTitle:"DNS Analyzer",dnsDesc:"Real DNS query test over UDP/53 to example.com.",runAll:"Test all DNS servers",stop:"Stop",servers:"Servers",tested:"Tested",best:"Best response",manual:"Add custom DNS",manualAdd:"Add manually",dnsChanger:"DNS Changer via VPN",chooseDns:"Choose a DNS server",pickDnsHint:"Tap a DNS server in the results below to connect to it directly.",connect:"Connect",disconnect:"Disconnect",vpnDisconnected:"Disconnected",vpnConnecting:"Connecting to DNS server...",vpnConnected:"Connected through local VPN",vpnError:"Could not start DNS VPN",add:"Add",ranking:"Server results",dnsNote:"Measures DNS query response time; some networks or servers may block these queries.",mtuTitle:"MTU Analyzer",start:"Start test",mtuNote:"Best value for the route to the selected host; router settings are not changed. DF testing may be restricted on some Android versions.",packetTitle:"Packet Loss Test",speedTitle:"Internet Speed Test",speedNote:"Requires an external measurement service and real data transfer.",refresh:"Refresh information",packetCountLabel:"Packets per test",devicesTitle:"Connected Devices",scan:"Scan local network",wifiTitle:"Wi-Fi Signal Analyzer",widthTitle:"Channel Width Analyzer",widthDesc:"Analyze band, signal, link speed and nearby network congestion to estimate a suitable width.",analyzeSpectrum:"Scan spectrum & analyze width",widthCompare:"Channel width comparison",widthCaveat:"This is an estimate from visible scan results. Actual support depends on your router and regulatory domain.",channelTitle:"Best Wi-Fi Channel Advisor",channelDesc:"Compare available channels by neighboring signal strength and estimated interference.",scanChannels:"Scan networks & find best channel",channelMap:"Channel congestion map",channelCaveat:"This recommendation does not change router settings. Apply it manually in your router control panel.",reportTitle:"Network Report",makeReport:"Generate report",share:"Share report",historyTitle:"Test History",clear:"Clear history",settingsTitle:"Settings",settingsDesc:"Language and theme are saved on this device.",customEmpty:"No custom DNS servers yet.",added:"Added",badIP:"Invalid IP address",name:"Name",delete:"Delete",noData:"No results yet.",working:"Testing...",saved:"Result saved to history."}
+ar:{tagline:"تحليل الشبكة والإنترنت",welcome:"كل ما تحتاجه لفحص شبكتك",desc:"أدوات عملية لتحليل DNS وMTU والسرعة واستقرار الاتصال وإشارة Wi-Fi.",quickTitle:"ملخص الشبكة",dnsTitle:"محلل DNS",dnsDesc:"اختبار استعلام DNS حقيقي عبر UDP/53 إلى example.com.",runAll:"اختبار جميع الخوادم",currentDns:"خادم DNS الحالي",currentDnsHint:"إضافة DNS المستخدم حالياً إلى الفحص",locationWarning:"تنبيه: هذه الخدمة لا تعمل دون تشغيل خدمة الموقع في الهاتف. يرجى تفعيل الموقع.",stop:"إيقاف",servers:"الخوادم",tested:"تم اختبارها",best:"أفضل استجابة",manual:"إضافة DNS يدوي",manualAdd:"إضافة يدوي",dnsChanger:"مغيّر DNS عبر VPN",chooseDns:"اختر خادم DNS للاتصال",pickDnsHint:"اختر خادم DNS من النتائج بالأسفل للاتصال به مباشرة.",connect:"اتصال",disconnect:"قطع الاتصال",vpnDisconnected:"غير متصل",vpnConnecting:"جارٍ الاتصال بخادم DNS...",vpnConnected:"متصل عبر VPN محلي",vpnError:"تعذر تشغيل اتصال DNS VPN",add:"إضافة",ranking:"نتائج الخوادم",dnsNote:"الاختبار يقيس زمن استجابة استعلام DNS؛ قد تمنع بعض الشبكات أو الخوادم هذا النوع من الاستعلام.",mtuTitle:"مختبر MTU",start:"ابدأ الاختبار",mtuNote:"أفضل قيمة لمسار الاتصال إلى الهوست المختار؛ لا يغيّر التطبيق إعداد الراوتر. قد لا تدعم بعض إصدارات أندرويد اختبار DF.",packetTitle:"اختبار فقدان الحزم",speedTitle:"اختبار سرعة الإنترنت",speedNote:"يتطلب الاختبار اتصالاً بخدمة قياس خارجية ونقل بيانات فعلية.",refresh:"تحديث المعلومات",packetCountLabel:"عدد الحزم في الاختبار",devicesTitle:"الأجهزة المتصلة",scan:"فحص الشبكة المحلية",wifiTitle:"تحليل إشارة Wi-Fi",widthTitle:"محلل عرض القناة (Channel Width)",widthDesc:"يفحص تردد الشبكة وقوة الإشارة وسرعة الربط وازدحام الجيران لتقدير عرض القناة المناسب.",analyzeSpectrum:"فحص الطيف وتحليل عرض القناة",widthCompare:"مقارنة عروض القناة",widthCaveat:"التوصية تقديرية من نتائج المسح المتاحة، والدعم النهائي يعتمد على الراوتر والمنطقة التنظيمية.",channelTitle:"مستشار أفضل قناة Wi-Fi",channelDesc:"يقارن القنوات المتاحة بحسب قوة الشبكات المجاورة والتداخل المتوقع.",scanChannels:"مسح الشبكات واختيار أفضل قناة",channelMap:"خريطة ازدحام القنوات",channelCaveat:"التوصية لا تغيّر إعداد الراوتر تلقائياً؛ اضبط القناة يدوياً من لوحة تحكم الراوتر.",reportTitle:"تقرير الشبكة",makeReport:"إنشاء التقرير",share:"مشاركة التقرير",historyTitle:"سجل الاختبارات",clear:"مسح السجل",settingsTitle:"الإعدادات",settingsDesc:"اللغة والمظهر محفوظان على الجهاز.",customEmpty:"لا توجد خوادم يدوية بعد.",added:"تمت الإضافة",badIP:"عنوان IP غير صالح",name:"اسم",delete:"حذف",noData:"لا توجد نتائج بعد.",working:"جارٍ الاختبار...",saved:"تم حفظ النتيجة في السجل."},
+en:{tagline:"Network & Internet Analysis",welcome:"Everything you need to test your network",desc:"Practical tools for DNS, MTU, speed, connection stability and Wi-Fi signal analysis.",quickTitle:"Network overview",dnsTitle:"DNS Analyzer",dnsDesc:"Real DNS query test over UDP/53 to example.com.",runAll:"Test all DNS servers",currentDns:"Current DNS",currentDnsHint:"Include the DNS currently used by your network",locationWarning:"Warning: This feature requires Location services to be enabled on your phone.",stop:"Stop",servers:"Servers",tested:"Tested",best:"Best response",manual:"Add custom DNS",manualAdd:"Add manually",dnsChanger:"DNS Changer via VPN",chooseDns:"Choose a DNS server",pickDnsHint:"Tap a DNS server in the results below to connect to it directly.",connect:"Connect",disconnect:"Disconnect",vpnDisconnected:"Disconnected",vpnConnecting:"Connecting to DNS server...",vpnConnected:"Connected through local VPN",vpnError:"Could not start DNS VPN",add:"Add",ranking:"Server results",dnsNote:"Measures DNS query response time; some networks or servers may block these queries.",mtuTitle:"MTU Analyzer",start:"Start test",mtuNote:"Best value for the route to the selected host; router settings are not changed. DF testing may be restricted on some Android versions.",packetTitle:"Packet Loss Test",speedTitle:"Internet Speed Test",speedNote:"Requires an external measurement service and real data transfer.",refresh:"Refresh information",packetCountLabel:"Packets per test",devicesTitle:"Connected Devices",scan:"Scan local network",wifiTitle:"Wi-Fi Signal Analyzer",widthTitle:"Channel Width Analyzer",widthDesc:"Analyze band, signal, link speed and nearby network congestion to estimate a suitable width.",analyzeSpectrum:"Scan spectrum & analyze width",widthCompare:"Channel width comparison",widthCaveat:"This is an estimate from visible scan results. Actual support depends on your router and regulatory domain.",channelTitle:"Best Wi-Fi Channel Advisor",channelDesc:"Compare available channels by neighboring signal strength and estimated interference.",scanChannels:"Scan networks & find best channel",channelMap:"Channel congestion map",channelCaveat:"This recommendation does not change router settings. Apply it manually in your router control panel.",reportTitle:"Network Report",makeReport:"Generate report",share:"Share report",historyTitle:"Test History",clear:"Clear history",settingsTitle:"Settings",settingsDesc:"Language and theme are saved on this device.",customEmpty:"No custom DNS servers yet.",added:"Added",badIP:"Invalid IP address",name:"Name",delete:"Delete",noData:"No results yet.",working:"Testing...",saved:"Result saved to history."}
 };
 
 let lang=localStorage.lang||"ar",theme=localStorage.theme||"dark",activeSection="home";
@@ -1172,6 +1186,9 @@ function t(k){return dict[lang][k]||k}
 
 function applyPrefs(){
   document.body.classList.toggle("light",theme==="light");
+  if($("currentDnsTitle"))$("currentDnsTitle").textContent=t("currentDns");
+  if($("currentDnsHint"))$("currentDnsHint").textContent=t("currentDnsHint");
+  if($("channelLocationWarning"))$("channelLocationWarning").textContent=t("locationWarning");
   const metaTheme=document.querySelector('meta[name="theme-color"]');
   if(metaTheme) metaTheme.setAttribute("content",theme==="light"?"#e9f1fb":"#050b16");
   document.documentElement.lang=lang;
@@ -1207,8 +1224,10 @@ function show(id){
   renderMoreSheet();
   if(id==="history")renderHistory();
   if(id==="wifi")loadWifi();
+  if(id==="channel" && window.AndroidBridge && AndroidBridge.checkLocationServices)AndroidBridge.checkLocationServices();
 }
 
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&activeSection==="channel"&&window.AndroidBridge&&AndroidBridge.checkLocationServices)AndroidBridge.checkLocationServices()});
 function goHome(){show("home");}
 
 function renderNav(){
@@ -1338,13 +1357,30 @@ function updateQuickOverview(){
 
 /* Core Network Logic (Preserved 100%) */
 function allServers(){
-  let a=turkish.map(ip=>({ip,name:"Turkey"}));
+  let a=[];
+  if(currentDnsEnabled && validIP(currentDnsIp))a.push({ip:currentDnsIp,name:lang==="ar"?"خادم DNS الحالي":"Current DNS",currentDns:true});
+  turkish.forEach(ip=>a.push({ip,name:"Turkey"}));
   globalDns.forEach(x=>a.push({name:x[0],ip:x[1]}));
   custom.forEach(x=>a.push({...x,custom:true}));
   let seen=new Set();
   return a.filter(x=>{if(seen.has(x.ip))return false;seen.add(x.ip);return true});
 }
 
+function toggleCurrentDns(enabled){
+  currentDnsEnabled=!!enabled;localStorage.currentDnsEnabled=enabled?"1":"0";
+  if(!enabled){renderDnsChoices();renderDNS();$("dnsCount").textContent=allServers().length;return;}
+  if(window.AndroidBridge&&AndroidBridge.getCurrentDns)AndroidBridge.getCurrentDns();
+  else{currentDnsEnabled=false;localStorage.currentDnsEnabled="0";$("currentDnsSwitch").checked=false;alert(lang==="ar"?"تعذر قراءة خادم DNS الحالي في هذه النسخة.":"Could not read the current DNS on this build.");}
+}
+window.currentDnsCb=(ip)=>{
+  if(!validIP(String(ip||""))){currentDnsEnabled=false;localStorage.currentDnsEnabled="0";$("currentDnsSwitch").checked=false;alert(lang==="ar"?"لم يتمكن الهاتف من تحديد خادم DNS الحالي.":"The phone could not determine the current DNS server.");}
+  else currentDnsIp=String(ip);
+  renderDnsChoices();renderDNS();$("dnsCount").textContent=allServers().length;
+};
+window.locationServicesCb=(enabled)=>{
+  const warning=$("channelLocationWarning");if(!warning)return;
+  warning.hidden=!!enabled;warning.textContent=t("locationWarning");
+};
 function validIP(ip){return /^((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)$/.test(ip)}
 
 function addDNS(){
@@ -1427,7 +1463,7 @@ function renderDNS(){
     let r=results[x.ip];
     const selected=localStorage.selectedDns===x.ip;
     const connected=$("dnsVpnButton")?.dataset.connected==="1" && selected;
-    return `<div class="result dns-result ${selected?"selected":""}" role="button" tabindex="0" onclick="selectDnsForVpn('${x.ip}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectDnsForVpn('${x.ip}')}" title="${lang==="ar"?"اضغط للاتصال بهذا الخادم":"Tap to connect to this server"}"><span><b>${x.name||"DNS"}</b><br><small>${x.ip}</small></span><span style="display:flex;align-items:center;gap:10px"><b class="${!r?"":r.ms<0?"bad":"good"}">${!r?"—":r.ms<0?"Timeout":r.ms+" ms"}</b>${selected?`<small class="dns-pick">${connected?(lang==="ar"?"متصل":"CONNECTED"):(lang==="ar"?"محدد · اضغط للاتصال":"SELECTED · TAP TO CONNECT")}</small>`:""}</span></div>`;
+    return `<div class="result dns-result ${selected?"selected":""} ${x.currentDns?"current-dns-result":""}" role="button" tabindex="0" onclick="selectDnsForVpn('${x.ip}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectDnsForVpn('${x.ip}')}" title="${lang==="ar"?"اضغط للاتصال بهذا الخادم":"Tap to connect to this server"}"><span><b>${x.currentDns?(lang==="ar"?"خادم DNS الحالي":"Current DNS"):(x.name||"DNS")}</b>${x.currentDns?`<small class="current-label">${lang==="ar"?"خادمك الحالي":"CURRENT DNS"}</small>`:""}<br><small>${x.ip}</small></span><span style="display:flex;align-items:center;gap:10px"><b class="${!r?"":r.ms<0?"bad":"good"}">${!r?"—":r.ms<0?"Timeout":r.ms+" ms"}</b>${selected?`<small class="dns-pick">${connected?(lang==="ar"?"متصل":"CONNECTED"):(lang==="ar"?"محدد · اضغط للاتصال":"SELECTED · TAP TO CONNECT")}</small>`:""}</span></div>`;
   }).join("");
   let good=allServers().filter(x=>results[x.ip]?.ms>=0).sort((a,b)=>results[a.ip].ms-results[b.ip].ms);
   $("dnsPair").innerHTML=good.length>=2?`<b>Primary:</b> ${good[0].ip} (${results[good[0].ip].ms} ms)<br><b>Secondary:</b> ${good[1].ip} (${results[good[1].ip].ms} ms)`:"";
@@ -1685,7 +1721,10 @@ applyPrefs();
 $("dnsCount").textContent=allServers().length;
 renderDnsChoices();
 renderDNS();
+if($("currentDnsSwitch"))$("currentDnsSwitch").checked=currentDnsEnabled;
+if(currentDnsEnabled&&window.AndroidBridge&&AndroidBridge.getCurrentDns)AndroidBridge.getCurrentDns();
 try{AndroidBridge.getDnsVpnState();}catch(e){}
 </script>
 </body>
 </html>
+
