@@ -77,6 +77,21 @@ public class MainActivity extends Activity {
       js("window.speedCb("+(down>0?String.format(Locale.US,"%.2f",down):"null")+","+(up>0?String.format(Locale.US,"%.2f",up):"null")+","+JSONObject.quote(down>0?"Cloudflare speed test completed":"Speed test failed; check internet connection")+")");
     });}
     @JavascriptInterface public void scanDevices(){pool.execute(()->{JSONArray arr=new JSONArray();String ip=localIp();ExecutorService workers=Executors.newFixedThreadPool(32);List<Future<JSONObject>> tasks=new ArrayList<>();try{if(!ip.matches("\\d{1,3}(\\.\\d{1,3}){3}")){js("window.devicesCb([])");workers.shutdownNow();return;}String prefix=ip.substring(0,ip.lastIndexOf('.')+1);for(int i=1;i<255;i++){final String target=prefix+i;tasks.add(workers.submit(()->{try{InetAddress a=InetAddress.getByName(target);if(a.isReachable(350)){JSONObject o=new JSONObject();o.put("ip",target);o.put("name","Device");return o;}}catch(Exception ignored){}return null;}));}long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(7);for(Future<JSONObject> f:tasks){long left=deadline-System.nanoTime();if(left<=0)break;try{JSONObject o=f.get(left,TimeUnit.NANOSECONDS);if(o!=null)arr.put(o);}catch(Exception ignored){}}}catch(Exception ignored){}finally{for(Future<?> f:tasks)if(!f.isDone())f.cancel(true);workers.shutdownNow();}js("window.devicesCb("+arr.toString()+")");});}
+    @JavascriptInterface public void checkLocationServices(){
+      boolean enabled=false;
+      try{LocationManager lm=(LocationManager)getSystemService(Context.LOCATION_SERVICE);if(lm!=null){if(android.os.Build.VERSION.SDK_INT>=28)enabled=lm.isLocationEnabled();else enabled=lm.isProviderEnabled(LocationManager.GPS_PROVIDER)||lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);}}catch(Exception ignored){}
+      js("window.locationServicesCb("+enabled+")");
+    }
+    @JavascriptInterface public void getCurrentDns(){pool.execute(()->{
+      String found="";
+      try{
+        android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(Context.CONNECTIVITY_SERVICE);
+        if(cm!=null){android.net.Network active=cm.getActiveNetwork();android.net.LinkProperties lp=active==null?null:cm.getLinkProperties(active);
+          if(lp!=null)for(InetAddress address:lp.getDnsServers()){String candidate=address.getHostAddress();if(candidate!=null && candidate.matches("(?:[0-9]{1,3}\\.){3}[0-9]{1,3}")){found=candidate;break;}}
+        }
+      }catch(Exception ignored){}
+      js("window.currentDnsCb("+JSONObject.quote(found)+")");
+    });}
     @JavascriptInterface public void wifiInfo(){pool.execute(()->{JSONObject o=new JSONObject();try{WifiManager wm=(WifiManager)getApplicationContext().getSystemService(Context.WIFI_SERVICE);WifiInfo wi=wm.getConnectionInfo();o.put("ssid",clean(wi.getSSID()));o.put("bssid",clean(wi.getBSSID()));o.put("rssi",wi.getRssi());o.put("frequency",wi.getFrequency());o.put("linkSpeed",wi.getLinkSpeed());}catch(Exception e){}js("window.wifiCb("+o.toString()+")");});}
     @JavascriptInterface public void scanWifiSpectrum(){pool.execute(()->{
       JSONObject out=new JSONObject();JSONArray networks=new JSONArray();
