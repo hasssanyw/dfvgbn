@@ -245,7 +245,7 @@ body.light .orb {
   transform: scale(0.92);
 }
 
-.credit-byline{position:absolute;left:22px;bottom:7px;direction:ltr;font-size:13px;font-weight:400;letter-spacing:.15px;line-height:1;white-space:nowrap;color:var(--text-secondary);opacity:.88;pointer-events:none}
+.credit-byline{display:block;margin:0 0 8px 8px;direction:ltr;text-align:left;font-size:13px;font-weight:600;letter-spacing:.15px;color:var(--text-primary);opacity:.96;pointer-events:none}
 
 /* Sections */
 .section {
@@ -859,6 +859,7 @@ pre#reportText {
 </div>
 
 <main class="wrap">
+  <div class="credit-byline">By Hassan zitouny</div>
   <!-- Floating Liquid Glass Header -->
   <header class="top lg-surface">
     <div class="brand-wrap" onclick="goHome()" style="cursor:pointer">
@@ -882,7 +883,6 @@ pre#reportText {
       <button class="pill-btn" onclick="toggleLang()" id="langBtn">EN</button>
       <button class="pill-btn" onclick="toggleTheme()" id="themeBtn">☀</button>
     </div>
-    <div class="credit-byline">By Hassan Zitouny</div>
   </header>
 
   <!-- HOME SECTION -->
