@@ -10,6 +10,8 @@ import android.net.wifi.WifiManager;
 import android.net.VpnService;
 import android.os.Bundle;
 import android.webkit.*;
+import android.view.Display;
+import android.view.WindowManager;
 import android.location.LocationManager;
 import java.net.*;
 import java.io.*;
@@ -24,13 +26,34 @@ public class MainActivity extends Activity {
   WebView web;
   ExecutorService pool=Executors.newFixedThreadPool(12);
   HandlerCompat handler;
-  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(0xff081426);getWindow().setNavigationBarColor(0xff081426);
+  @Override public void onCreate(Bundle b){super.onCreate(b);requestHighestRefreshRate();getWindow().setStatusBarColor(0xff081426);getWindow().setNavigationBarColor(0xff081426);
     web=new WebView(this);web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);
     web.setWebChromeClient(new WebChromeClient());web.setWebViewClient(new WebViewClient());
     web.addJavascriptInterface(new Bridge(),"AndroidBridge");setContentView(web);web.loadUrl("file:///android_asset/index.html");
     if(android.os.Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)
       requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},7);
   }
+  // Ask Android to use the fastest refresh mode supported by this display.
+  // The OS/device may still cap the actual rate according to battery and display policy.
+  private void requestHighestRefreshRate(){
+    if(android.os.Build.VERSION.SDK_INT<23)return;
+    try{
+      Display display=getWindowManager().getDefaultDisplay();
+      Display.Mode[] modes=display.getSupportedModes();
+      Display.Mode current=display.getMode();
+      Display.Mode best=current;
+      for(Display.Mode mode:modes){
+        if(mode.getPhysicalWidth()==current.getPhysicalWidth() &&
+           mode.getPhysicalHeight()==current.getPhysicalHeight() &&
+           mode.getRefreshRate()>best.getRefreshRate())best=mode;
+      }
+      WindowManager.LayoutParams attrs=getWindow().getAttributes();
+      attrs.preferredRefreshRate=best.getRefreshRate();
+      if(best.getModeId()!=current.getModeId())attrs.preferredDisplayModeId=best.getModeId();
+      getWindow().setAttributes(attrs);
+    }catch(Exception ignored){}
+  }
+
   @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
     super.onActivityResult(requestCode,resultCode,data);
     if(requestCode==REQ_DNS_VPN){
