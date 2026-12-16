@@ -844,7 +844,7 @@ pre#reportText {
   body.light .orb{filter:blur(48px);opacity:.3}
   .lg-surface,.dns-modal{backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
   .lg-surface{box-shadow:0 8px 24px rgba(0,0,0,.18)}
-  html,body{-webkit-text-size-adjust:100%;overscroll-behavior-y:contain}
+  html,body{-webkit-text-size-adjust:100%}
 }
 
 /* DNS changer controls — clear, state-based connection button */
@@ -862,7 +862,7 @@ pre#reportText {
 .dns-change-btn.disconnected .power{color:#f87171;}
 .dns-modal{position:fixed;inset:0;z-index:120;background:rgba(2,8,20,.62);backdrop-filter:blur(9px);display:none;align-items:center;justify-content:center;padding:18px;}
 .dns-modal.open{display:flex;}
-.dns-modal-panel{width:100%;max-width:480px;max-height:85vh;overflow:auto;padding:18px;border-radius:24px;background:var(--glass-bg-elevated);border:1px solid var(--rim-light);box-shadow:var(--shadow-lg);}
+.dns-modal-panel{width:100%;max-width:480px;max-height:85vh;overflow:auto;-webkit-overflow-scrolling:touch;padding:18px;border-radius:24px;background:var(--glass-bg-elevated);border:1px solid var(--rim-light);box-shadow:var(--shadow-lg);}
 .dns-modal-panel .input{margin-top:8px;}
 .dns-vpn-state{margin-top:10px;font-size:12px;color:var(--text-secondary);}
 
