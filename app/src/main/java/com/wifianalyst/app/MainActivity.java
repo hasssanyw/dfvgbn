@@ -26,13 +26,28 @@ public class MainActivity extends Activity {
   WebView web;
   ExecutorService pool=Executors.newFixedThreadPool(12);
   HandlerCompat handler;
-  @Override public void onCreate(Bundle b){super.onCreate(b);requestHighestRefreshRate();getWindow().setStatusBarColor(0xff081426);getWindow().setNavigationBarColor(0xff081426);
+  @Override public void onCreate(Bundle b){super.onCreate(b);requestHighestRefreshRate();applyNativeTheme(false);
     web=new WebView(this);web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);
     web.setWebChromeClient(new WebChromeClient());web.setWebViewClient(new WebViewClient());
     web.addJavascriptInterface(new Bridge(),"AndroidBridge");setContentView(web);web.loadUrl("file:///android_asset/index.html");
     if(android.os.Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)
       requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},7);
   }
+  private void applyNativeTheme(boolean light){
+    final int lightFlags=android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+    int flags=getWindow().getDecorView().getSystemUiVisibility();
+    if(light){
+      getWindow().setStatusBarColor(0xffe2eaf4);
+      getWindow().setNavigationBarColor(0xffe2eaf4);
+      flags |= lightFlags;
+    }else{
+      getWindow().setStatusBarColor(0xff081426);
+      getWindow().setNavigationBarColor(0xff081426);
+      flags &= ~lightFlags;
+    }
+    getWindow().getDecorView().setSystemUiVisibility(flags);
+  }
+
   // Ask Android to use the fastest refresh mode supported by this display.
   // The OS/device may still cap the actual rate according to battery and display policy.
   private void requestHighestRefreshRate(){
@@ -66,6 +81,10 @@ public class MainActivity extends Activity {
     }
   }
   class Bridge {
+    @JavascriptInterface public void setAppTheme(String theme){
+      final boolean light="light".equalsIgnoreCase(theme);
+      runOnUiThread(()->applyNativeTheme(light));
+    }
     @JavascriptInterface public void requestDnsVpn(String ip){runOnUiThread(()->{
       if(ip==null || !ip.matches("(?:[0-9]{1,3}\\.){3}[0-9]{1,3}")){js("window.dnsVpnStateCb(false,'','Invalid DNS IP')");return;}
       Intent prepare=VpnService.prepare(MainActivity.this);
@@ -76,6 +95,7 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void stopDnsVpn(){runOnUiThread(()->{Intent i=new Intent(MainActivity.this,DnsVpnService.class);i.setAction(DnsVpnService.ACTION_STOP);startService(i);js("window.dnsVpnStateCb(false,'',null)");});}
     @JavascriptInterface public void getDnsVpnState(){js("window.dnsVpnStateCb("+DnsVpnService.active+","+JSONObject.quote(DnsVpnService.activeDns)+",null)");}
     @JavascriptInterface public void testDns(String ip){pool.execute(()->{long ms=dns(ip);js("window.dnsCb("+JSONObject.quote(ip)+","+ms+")");});}
+    @JavascriptInterface public void testDnsSingle(String ip){pool.execute(()->{long ms=dns(ip);js("window.dnsSingleCb("+JSONObject.quote(ip)+","+ms+")");});}
     @JavascriptInterface public void testMtu(String host){pool.execute(()->{
       JSONArray rows=new JSONArray();int best=0;double bestAvg=1e9;
       int[] sizes={576,1000,1200,1280,1300,1350,1400,1420,1440,1450,1460,1472,1480,1492,1500};
@@ -94,8 +114,46 @@ public class MainActivity extends Activity {
     });}
     @JavascriptInterface public void speedTest(){pool.execute(()->{
       double down=-1,up=-1;
-      try{URL u=new URL("https://speed.cloudflare.com/__down?bytes=5000000");long st=System.nanoTime();URLConnection c=u.openConnection();c.setConnectTimeout(10000);c.setReadTimeout(20000);long n=0;try(InputStream in=c.getInputStream()){byte[] b=new byte[32768];int x;while((x=in.read(b))!=-1)n+=x;}double sec=(System.nanoTime()-st)/1e9;down=(n*8.0/sec)/1e6;
-        URL uu=new URL("https://speed.cloudflare.com/__up");HttpURLConnection h=(HttpURLConnection)uu.openConnection();h.setRequestMethod("POST");h.setDoOutput(true);h.setConnectTimeout(10000);h.setReadTimeout(20000);h.setFixedLengthStreamingMode(1000000);st=System.nanoTime();try(OutputStream o=h.getOutputStream()){byte[] b=new byte[8192];int left=1000000;while(left>0){int k=Math.min(left,b.length);o.write(b,0,k);left-=k;}}h.getResponseCode();sec=(System.nanoTime()-st)/1e9;up=(8.0/sec);h.disconnect();
+      try{
+        // Download phase: report rolling throughput while bytes are arriving.
+        URL u=new URL("https://speed.cloudflare.com/__down?bytes=5000000");
+        URLConnection c=u.openConnection();c.setConnectTimeout(10000);c.setReadTimeout(20000);
+        long downloadStart=System.nanoTime(),total=0,lastBytes=0,lastTick=downloadStart;
+        try(InputStream in=c.getInputStream()){
+          byte[] b=new byte[16384];int count;
+          while((count=in.read(b))!=-1){
+            total+=count;long now=System.nanoTime();
+            if(total-lastBytes>=131072 || now-lastTick>=120_000_000L){
+              double seconds=(now-lastTick)/1e9;
+              if(seconds>0){double live=((total-lastBytes)*8.0/seconds)/1e6;int progress=(int)Math.min(100,total*100L/5000000L);
+                js("window.speedProgress('download',"+String.format(Locale.US,"%.2f",live)+","+progress+")");}
+              lastBytes=total;lastTick=now;
+            }
+          }
+        }
+        long downloadElapsed=System.nanoTime()-downloadStart;
+        if(downloadElapsed>0)down=(total*8.0/(downloadElapsed/1e9))/1e6;
+        // Rolling samples above drive the live gauge; this average is the final result.
+        if(down>0)js("window.speedProgress('download',"+String.format(Locale.US,"%.2f",down)+",100)");
+        // Upload phase: flush measured chunks and publish rolling throughput.
+        URL uu=new URL("https://speed.cloudflare.com/__up");
+        HttpURLConnection h=(HttpURLConnection)uu.openConnection();h.setRequestMethod("POST");h.setDoOutput(true);
+        h.setConnectTimeout(10000);h.setReadTimeout(20000);h.setFixedLengthStreamingMode(1000000);
+        long uploadStart=System.nanoTime(),uploaded=0,lastUploaded=0,lastUploadTick=uploadStart;
+        try(OutputStream o=h.getOutputStream()){
+          byte[] b=new byte[8192];
+          while(uploaded<1000000){
+            int k=(int)Math.min(b.length,1000000-uploaded);o.write(b,0,k);uploaded+=k;
+            if(uploaded-lastUploaded>=65536 || uploaded==1000000){
+              o.flush();long now=System.nanoTime();double seconds=(now-lastUploadTick)/1e9;
+              if(seconds>0){double live=((uploaded-lastUploaded)*8.0/seconds)/1e6;int progress=(int)(uploaded*100L/1000000L);
+                js("window.speedProgress('upload',"+String.format(Locale.US,"%.2f",live)+","+progress+")");}
+              lastUploaded=uploaded;lastUploadTick=now;
+            }
+          }
+        }
+        int response=h.getResponseCode();long uploadElapsed=System.nanoTime()-uploadStart;h.disconnect();
+        if(response>=200 && response<400 && uploadElapsed>0)up=(1000000*8.0/(uploadElapsed/1e9))/1e6;
       }catch(Exception e){}
       js("window.speedCb("+(down>0?String.format(Locale.US,"%.2f",down):"null")+","+(up>0?String.format(Locale.US,"%.2f",up):"null")+","+JSONObject.quote(down>0?"Cloudflare speed test completed":"Speed test failed; check internet connection")+")");
     });}
